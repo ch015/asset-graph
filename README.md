@@ -42,7 +42,7 @@ uv run asset-graph run experiments/e1-small.yaml               # small, 노이�
 uv run asset-graph run experiments/e1-small-ref.yaml           # small, 기준 노이즈, T-A, 약 3분
 uv run asset-graph run experiments/e1-small-tb.yaml            # 같은 조건, 진리 모델 T-B
 uv run asset-graph run experiments/e1-small-tc.yaml            # 같은 조건, 진리 모델 T-C
-uv run asset-graph run experiments/e1-small-uniform.yaml       # 균등 추출 민감도
+uv run asset-graph run experiments/e1-small-uniform.yaml       # 균등 추출 민감도, 약 2분
 uv run asset-graph run experiments/pilot-mid.yaml              # mid-enterprise 예비 실험(시드 2000~2029), 약 5분
 uv run asset-graph sweep experiments/pilot-mid-sweep.yaml      # ρ_miss 0~0.9 스윕(예비), 약 7분
 uv run asset-graph run experiments/large-sample.yaml           # multi-account-large 3개 환경(시간 측정), 약 20분
@@ -98,6 +98,10 @@ uv run asset-graph run experiments/large-sample.yaml           # multi-account-l
 - **생성기 건전성 점검 S1(T-C에서 B-combo > B-cvss)은 실패했습니다**: T-C에서 B-cvss − B-combo = 0.129 [0.113, 0.145]. v0.1에서 본 "CVSS 결측은 맨 뒤" 규칙의 필터 효과가 T-C에서도 남기 때문으로 보입니다. DESIGN.md §2.3에 따라 진리 모델은 바꾸지 않았습니다.
 - 진리 모델 T-B/T-C에서도 방법 간 순위는 T-A와 대체로 같고 값만 조금 낮았습니다. small 환경에서는 진리 확률보다 그래프 구조가 결과를 더 크게 좌우한다는 뜻입니다.
 - WPR@k는 대부분의 방법에서 0.7~1.0입니다. ε_MC(R(G\*) 표준오차의 2배)가 단일 패치 효과보다 큰 경우가 많아서이며, 오라클도 0.3~0.7입니다(정의 재검토는 사전 등록 결정 항목 C8).
+
+### 균등 추출 민감도 (small, 기준 노이즈, T-A)
+
+`e1-small-uniform`: 층화 대신 풀 전체에서 균등 추출(환경당 L1 비율 0.5%, L2 0.03%; 층화 조건은 3.2%, 1.8%). 커밋 `8119006`, 140초, 해시 `1e6e805c…`. AURRC / RR@10: B-cvss 0.416 / 0.279, B-epss 0.108 / 0.045, B-combo 0.274 / 0.088, G-reach 0.468 / 0.350, G-mincut 0.521 / 0.481, G-greedy 0.483 / 0.379, G-greedy-noepss 0.517 / 0.465, O-greedy 0.618 / 0.633. Δ_filter 0.190 [0.167, 0.212], Δ_order 0.005 [0.002, 0.011]. KEV·이후 등재 CVE가 거의 없으면 EPSS·KEV 신호가 가진 정보가 줄어 B-epss와 B-combo가 떨어지고, 그래프 방법의 이득은 여전히 대부분 경로 필터에서 나옵니다.
 
 ### ρ_miss 스윕 (H4 형식, mid 예비)
 
