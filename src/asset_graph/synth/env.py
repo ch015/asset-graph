@@ -11,10 +11,11 @@ from asset_graph.model.observed import ObservedGraph
 from asset_graph.model.truth import TrueGraph
 from asset_graph.model.vuln import ObservedVuln, Signal
 from asset_graph.seeds import stream
+from asset_graph.synth.observe import Noise, observe, rule_mismatch
 from asset_graph.synth.outcome import Outcomes
 from asset_graph.synth.pool import Pool
 from asset_graph.synth.truth import true_probabilities
-from asset_graph.synth.world import World, generate
+from asset_graph.synth.world import World, generate, generate_multi
 
 
 @dataclass(frozen=True)
@@ -28,30 +29,53 @@ class Environment:
 
 
 def make_environment(profile: dict, rules: dict, signals: dict[str, Signal], out: Outcomes,
-                     pool: Pool, seed: int) -> Environment:
+                     pool: Pool, seed: int, noise: Noise | None = None,
+                     variants: dict | None = None, truth_model: str | None = None
+                     ) -> Environment:
+    noise = noise or Noise()
     rng = stream(seed, "synth")
-    world = generate(profile, pool, rng)
+    world = generate_multi(profile, pool, rng) if "accounts" in profile else generate(
+        profile, pool, rng)
     used = sorted({cve for _, cve, _, _ in world.instances})
     impact_of = {c: signals[c].impact for c in used}
-    g = derive(world, impact_of)
+    g_base = derive(world, impact_of)
+    # Ĝ = R̂(Ŵ), G* = R*(W*) (DESIGN.md §6.1); all noise draws come from the `noise` stream
+    nrng = stream(seed, "noise")
+    obs_world, noise_stats = (world, None) if noise.structural_zero else observe(
+        world, noise, nrng)
+    g_obs = copy.deepcopy(g_base) if noise.structural_zero else derive(obs_world, impact_of)
+    mismatch = None
+    g = g_base
+    truth_rules = rules
+    if not noise.rules_zero:
+        if variants is None:
+            raise ValueError("eta_hidden/eta_false need a rules variants file")
+        g, mismatch = rule_mismatch(g_base, g_obs, world, variants, noise, nrng)
+        truth_rules = {**rules, **variants["hidden"]}
+    truth = dict(profile["truth"])
+    if truth_model:
+        truth["model"] = truth_model
     cve_of_instance = {i: c for i, c, _, _ in world.instances}
     y = {c: int(c in out.positives) for c in used}
     # deletion rule (a): a CVE removed from KEV before t0+delta keeps its observed
     # KEV(t0) = 1, but its "known exploited" truth component is 0
     kev_truth = {c: bool(signals[c].kev and c not in out.deleted) for c in used}
     # own stream (review m-03): generator changes must not move the truth noise eps_e
-    p = true_probabilities(g, rules, profile["truth"], signals, y, cve_of_instance, kev_truth,
+    p = true_probabilities(g, truth_rules, truth, signals, y, cve_of_instance, kev_truth,
                            stream(seed, "truth"))
     true = TrueGraph(g, p, dict(world.entry_weights), y, {c: pool.stratum_of[c] for c in used})
     vulns = tuple(
         ObservedVuln(i, c, comp, w, signals[c]) for i, c, comp, w in world.instances
     )
-    # Ĝ gets its own copy (review m-04): a method that mutates it cannot touch G*
+    # Ĝ never shares objects with G* (review m-04): a method that mutates it cannot touch G*
     observed = ObservedGraph(
-        graph=copy.deepcopy(g), vulns=vulns,
-        internet_facing=frozenset(w.id for w in world.workloads if w.internet_facing),
+        graph=g_obs, vulns=vulns,
+        internet_facing=frozenset(w.id for w in obs_world.workloads if w.internet_facing),
+        entry_weights=dict(world.entry_weights),
+        rule_p={r: float(v["p"]) for r, v in sorted(rules.items()) if v["p"] != "vuln"},
     )
     on_path = frozenset(on_path_instances(g))
+    on_path_obs = on_path_instances(g_obs)
     n_inst = len(world.instances)
     strata_inst = {"L1": 0, "L2": 0, "L3": 0}
     for _, c, _, _ in world.instances:
@@ -75,6 +99,13 @@ def make_environment(profile: dict, rules: dict, signals: dict[str, Signal], out
         "on_path_rate": _on_path_rate(world, signals, on_path),
         "impact_counts": _impact_counts(world, signals),
         "f_on": len(on_path) / n_inst if n_inst else 0.0,
+        # V̂_crit on Ĝ_det and how well it matches V_crit (v0.2)
+        "f_on_observed": len(on_path_obs) / n_inst if n_inst else 0.0,
+        "on_path_observed_overlap": len(on_path & on_path_obs),
+        "truth_model": truth["model"],
+        "noise": noise.as_dict(),
+        "noise_structural": noise_stats,
+        "rule_mismatch": mismatch,
         # review m-11: p_internet_facing is not the realized exposure when this is True
         "forced_internet_facing": world.forced_internet_facing,
         "internet_facing_workloads": sum(w.internet_facing for w in world.workloads),

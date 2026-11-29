@@ -1,6 +1,6 @@
 # small-startup generator profile (DESIGN.md §6.2). Values are design choices,
 # not estimates of real organizations; they are swept in the E5 sensitivity study.
-# truth.* values are provisional v0.1 defaults, fixed by pre-registration in v0.2.
+# truth.* values: v0.1 defaults, frozen by the v0.2 pre-registration draft (docs/prereg/).
 name: small-startup
 subnets:
   - {name: public, workloads: 3, internet: true}
@@ -32,4 +32,5 @@ truth:
   beta_kev: 2.0
   beta_av: 0.5
   tau: 1.0
+  tau_c: 2.0     # T-C noise scale ("large tau", DESIGN.md §6.4)
   tau_other: 0.5

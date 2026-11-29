@@ -1,0 +1,23 @@
+# Rule-mismatch variants v0 (DESIGN.md §6.1, §6.6): R* = (R̂ ∖ R_false) ∪ R_hidden.
+# The defender's rules R̂ are rules/attack-rules-v0.yaml. Hidden rules exist only in
+# the truth; false rules are defender rules whose edges reality blocks. Which edges
+# are hidden or false is drawn per environment from the `noise` stream at the rates
+# eta_hidden / eta_false set in the experiment file. Probabilities are design choices.
+version: variants-v0
+hidden:
+  H1:
+    description: same-subnet movement between workloads that the flow inventory does not model
+    attack: [T1021]
+    p: 0.5
+  H2:
+    description: privilege-escalation primitive missing from the defender's primitive list
+    attack: [T1098]
+    p: 0.5
+  H3:
+    description: stored credential readable with low-privilege execution (no root needed)
+    attack: [T1552]
+    p: 0.6
+# R_false: defender rules whose edges may be blocked in reality, e.g. by an organisation
+# guardrail, permission boundary or network ACL the defender did not model.
+# Vulnerability edges are not made false in v0.
+false_rules: [R2, R4, R5, R7, R8]
