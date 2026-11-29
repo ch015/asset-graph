@@ -1,0 +1,34 @@
+# small-startup generator profile (DESIGN.md §6.2). Values are design choices,
+# not estimates of real organizations; they are swept in the E5 sensitivity study.
+# truth.* values are provisional v0.1 defaults, fixed by pre-registration in v0.2.
+name: small-startup
+subnets:
+  - {name: public, workloads: 3, internet: true}
+  - {name: app, workloads: 6}
+  - {name: data, workloads: 3}
+flows: [[public, app], [app, app], [app, data]]
+p_internet_facing: 0.7
+catalog_size: 40
+stack_size: [4, 8]
+cves_per_component_mean: 2.5
+p_workload_identity: 0.75
+n_users: 6
+p_assume_edge: 0.15
+p_privesc_primitive: 0.1
+p_secret_on_host: 0.3
+n_targets: 3
+target_value: [1.0, 3.0]
+p_reads_target: 0.2
+entry_weights: {internet: 0.7, phished_user: 0.2, leaked_key: 0.1}
+pool:
+  l1_share: 0.03   # DESIGN.md §6.3 stratification target (design choice)
+  l2_share: 0.02
+truth:
+  model: T-A
+  beta0: -2.0
+  beta_type: {remote_code_exec: 1.0, auth_bypass: 0.5, local_privesc: 0.5, cred_disclosure: 0.0}
+  beta_y: 2.0
+  beta_kev: 2.0
+  beta_av: 0.5
+  tau: 1.0
+  tau_other: 0.5

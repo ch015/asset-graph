@@ -1,0 +1,55 @@
+# Attack-edge rules v0 (DESIGN.md §8.3).
+# v0.1: the rule logic lives in src/asset_graph/attack/rules.py; this file holds
+# the rule metadata, ATT&CK annotations and the default (pre-noise) success
+# probabilities of non-vulnerability edges. Its sha256 goes into every run manifest.
+# ATT&CK IDs are annotations only (validated against enterprise-attack v20.1).
+version: rules-v0
+rules:
+  EXPOSE:
+    description: internet reaches an internet-facing workload
+    attack: []
+    p: 1.0
+  ENTRY:
+    description: phished user or leaked key gives that identity's privileges
+    attack: [T1078, T1078.004]
+    p: 1.0
+  IMPLY:
+    description: high-priv exec on a workload implies low-priv exec there (structural)
+    attack: []
+    p: 1.0
+  R1:
+    description: network reach + remote_code_exec/auth_bypass instance -> low-priv code exec
+    attack: [T1190, T1210]
+    p: vuln
+  R1c:
+    description: network reach + cred_disclosure instance -> credentials stored on the host
+    attack: [T1552]
+    p: vuln
+  R2:
+    description: code exec on a workload -> privileges of its run-as identity (metadata API)
+    attack: [T1552.005]
+    p: 0.9
+  R3:
+    description: high-priv code exec + stored credential -> that identity's privileges
+    attack: [T1552, T1078.004]
+    p: 0.8
+  R4:
+    description: identity allowed to assume a role that trusts it -> role privileges
+    attack: [T1548.005]
+    p: 0.9
+  R5:
+    description: privilege-escalation primitive (policy edit / role passing) -> account admin
+    attack: [T1098, T1098.003, T1548.005]
+    p: 0.7
+  R6:
+    description: low-priv exec + local_privesc instance -> high-priv exec
+    attack: [T1068]
+    p: vuln
+  R7:
+    description: identity allowed to read a data store -> data store compromised (target)
+    attack: [T1530]
+    p: 0.95
+  R8:
+    description: code exec on a workload + allowed flow -> network reach to another workload
+    attack: [T1021, T1021.007]
+    p: 1.0

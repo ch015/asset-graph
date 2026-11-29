@@ -1,0 +1,72 @@
+"""Assemble one synthetic environment: synth(theta, s) -> (G*, Ĝ, meta) (DESIGN.md §6.2)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from asset_graph.attack.rules import derive
+from asset_graph.model.graph import on_path_instances
+from asset_graph.model.observed import ObservedGraph
+from asset_graph.model.truth import TrueGraph
+from asset_graph.model.vuln import ObservedVuln, Signal
+from asset_graph.seeds import stream
+from asset_graph.synth.outcome import Outcomes
+from asset_graph.synth.pool import Pool
+from asset_graph.synth.truth import true_probabilities
+from asset_graph.synth.world import World, generate
+
+
+@dataclass(frozen=True)
+class Environment:
+    seed: int
+    world: World
+    true: TrueGraph
+    observed: ObservedGraph
+    on_path: frozenset[str]  # V_crit on G*_det
+    meta: dict
+
+
+def make_environment(profile: dict, rules: dict, signals: dict[str, Signal], out: Outcomes,
+                     pool: Pool, seed: int) -> Environment:
+    rng = stream(seed, "synth")
+    world = generate(profile, pool, rng)
+    used = sorted({cve for _, cve, _, _ in world.instances})
+    impact_of = {c: signals[c].impact for c in used}
+    g = derive(world, impact_of)
+    cve_of_instance = {i: c for i, c, _, _ in world.instances}
+    y = {c: int(c in out.positives) for c in used}
+    # deletion rule (a): a CVE removed from KEV before t0+delta keeps its observed
+    # KEV(t0) = 1, but its "known exploited" truth component is 0
+    kev_truth = {c: bool(signals[c].kev and c not in out.deleted) for c in used}
+    p = true_probabilities(g, rules, profile["truth"], signals, y, cve_of_instance, kev_truth, rng)
+    true = TrueGraph(g, p, dict(world.entry_weights), y, {c: pool.stratum_of[c] for c in used})
+    vulns = tuple(
+        ObservedVuln(i, c, comp, w, signals[c]) for i, c, comp, w in world.instances
+    )
+    observed = ObservedGraph(
+        graph=g, vulns=vulns,
+        internet_facing=frozenset(w.id for w in world.workloads if w.internet_facing),
+    )
+    on_path = frozenset(on_path_instances(g))
+    n_inst = len(world.instances)
+    strata_inst = {"L1": 0, "L2": 0, "L3": 0}
+    for _, c, _, _ in world.instances:
+        strata_inst[pool.stratum_of[c][:2]] += 1
+    meta = {
+        "seed": seed,
+        "profile": profile["name"],
+        "counts": world.structural_counts(),
+        "graph": {"facts": len(g.facts), "actions": len(g.actions),
+                  "vuln_actions": sum(a.vuln_instance is not None for a in g.actions)},
+        "n_cves": len(used),
+        "instances_by_stratum": strata_inst,
+        "share_L1": strata_inst["L1"] / n_inst if n_inst else 0.0,
+        "share_L2": strata_inst["L2"] / n_inst if n_inst else 0.0,
+        "cvss_missing_share": (
+            sum(signals[c].cvss_score is None for _, c, _, _ in world.instances) / n_inst
+            if n_inst else 0.0
+        ),
+        "kev_deleted_cves": sum(c in out.deleted for c in used),
+        "f_on": len(on_path) / n_inst if n_inst else 0.0,
+    }
+    return Environment(seed, world, true, observed, on_path, meta)
