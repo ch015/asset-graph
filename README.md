@@ -66,7 +66,8 @@ asset-graph report runs/<run-id>/
 
 - **CISA Known Exploited Vulnerabilities Catalog**: CC0 1.0. CISA나 DHS의 보증을 뜻하지 않습니다.
 - **EPSS**: FIRST EPSS SIG(first.org/epss) 제공, Empirical Security 생성. FIRST는 사용 시 출처 표기를 요청합니다. 정식 라이선스 문서가 없어서 EPSS 데이터는 재배포하지 않습니다.
-- **CVE 레코드**(CVEProject/cvelistV5): CVE Program Terms of Use를 따릅니다. CVE 파생 데이터를 재배포할 때는 MITRE 저작권 표시와 해당 라이선스 문구를 함께 제공합니다.
+- **CVE 레코드**(CVEProject/cvelistV5): CVE Program Terms of Use를 따릅니다. CVE 파생 데이터를 재배포할 때는 ToU의 "CVE Usage" 라이선스 문구와 다음 표시를 함께 제공합니다: "Copyright © 1999-YYYY, The MITRE Corporation. CVE is a trademark and the CVE logo is a registered trademark of The MITRE Corporation."
+- **CWE**: CWE Terms of Use를 따릅니다. 재배포 시 MITRE 저작권 표시와 ToU 라이선스 문구를 함께 넣습니다.
 - **CVSS**: FIRST CVSS 명세를 따릅니다. 각 CVE에서 t₀ 시점에 가용한 최신 버전(v4.0, 없으면 v3.1)의 Base 점수를 씁니다.
 - **CycloneDX**(ECMA-424): 입력 SBOM 형식으로 사용합니다.
 - **MITRE ATT&CK®**: 공격 간선 규칙의 기법 ID 주석에 사용합니다. ATT&CK 데이터를 재배포하는 경우 다음 표시를 포함합니다: "© 2026 The MITRE Corporation. This work is reproduced and distributed with the permission of The MITRE Corporation."
@@ -75,4 +76,4 @@ asset-graph report runs/<run-id>/
 
 ## 라이선스
 
-[MIT](LICENSE) © 2026 CH015. 외부 데이터와 표준은 각자의 라이선스를 따릅니다.
+[MIT](LICENSE) © 2026 CH015(소유자의 공개 GitHub 핸들 `ch015`). 외부 데이터와 표준은 각자의 라이선스를 따릅니다.
