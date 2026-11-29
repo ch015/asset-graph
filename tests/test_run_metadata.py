@@ -34,7 +34,8 @@ def _exp(tmp_path, seeds=(0, 2), m=128):
     cfg.update(seeds=list(seeds), mc={"M_eval": m},
                data={"manifest": str(FIXTURE / "manifest.yaml"), "data_dir": str(FIXTURE)},
                profile=str(ROOT / "profiles" / "small-startup.yaml"),
-               rules=str(ROOT / "rules" / "attack-rules-v0.yaml"))
+               rules=str(ROOT / "rules" / "attack-rules-v0.yaml"),
+               variants=str(ROOT / "rules" / "variants" / "variants-v0.yaml"))
     p = tmp_path / "e.yaml"
     p.write_text(yaml.safe_dump(cfg), encoding="utf-8")
     return p

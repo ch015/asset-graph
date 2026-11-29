@@ -99,7 +99,8 @@ def test_report_prints_confound_lines(tmp_path):
     cfg.update(seeds=[0, 2], mc={"M_eval": 128},
                data={"manifest": str(FIXTURE / "manifest.yaml"), "data_dir": str(FIXTURE)},
                profile=str(ROOT / "profiles" / "small-startup.yaml"),
-               rules=str(ROOT / "rules" / "attack-rules-v0.yaml"))
+               rules=str(ROOT / "rules" / "attack-rules-v0.yaml"),
+               variants=str(ROOT / "rules" / "variants" / "variants-v0.yaml"))
     p = tmp_path / "e.yaml"
     p.write_text(yaml.safe_dump(cfg), encoding="utf-8")
     text = render(run(p, tmp_path, log=lambda *_: None))
@@ -114,7 +115,8 @@ def test_runner_applies_cvss_present_condition(tmp_path):
     cfg.update(seeds=[0, 1], mc={"M_eval": 64},
                data={"manifest": str(FIXTURE / "manifest.yaml"), "data_dir": str(FIXTURE)},
                profile=str(ROOT / "profiles" / "small-startup.yaml"),
-               rules=str(ROOT / "rules" / "attack-rules-v0.yaml"))
+               rules=str(ROOT / "rules" / "attack-rules-v0.yaml"),
+               variants=str(ROOT / "rules" / "variants" / "variants-v0.yaml"))
     p = tmp_path / "e.yaml"
     p.write_text(yaml.safe_dump(cfg), encoding="utf-8")
     import json

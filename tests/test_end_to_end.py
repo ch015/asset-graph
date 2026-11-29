@@ -22,6 +22,7 @@ def _small_experiment(tmp_path):
     cfg["data"] = {"manifest": str(FIXTURE / "manifest.yaml"), "data_dir": str(FIXTURE)}
     cfg["profile"] = str(ROOT / "profiles" / "small-startup.yaml")
     cfg["rules"] = str(ROOT / "rules" / "attack-rules-v0.yaml")
+    cfg["variants"] = str(ROOT / "rules" / "variants" / "variants-v0.yaml")
     p = tmp_path / "exp.yaml"
     p.write_text(yaml.safe_dump(cfg), encoding="utf-8")
     return p
@@ -37,10 +38,13 @@ def test_run_twice_same_hash(tmp_path):
     assert (a / "results.json").read_bytes() == (b / "results.json").read_bytes()
     res = json.loads((a / "results.json").read_text())
     methods = {r["method"] for r in res["summary"]}
-    assert methods == {"B-random", "B-cvss", "B-epss", "B-kev-cvss", "B-combo",
-                       "B-cvss-na-random", "B-cvss-na-median"}
+    cfg = yaml.safe_load(exp.read_text())
+    assert methods == set(cfg["methods"]) | {"O-greedy"}
+    assert {"G-reach", "G-greedy", "G-mincut", "B-cvss-na-random"} <= methods
     for env in res["environments"]:
-        for m in env.get("methods", {}).values():
+        for m in [*env.get("methods", {}).values(), env.get("oracles", {}).get("O-greedy")]:
+            if m is None:
+                continue
             curve = m["rr_curve"]
             assert len(curve) == 50
             assert all(-1e-9 <= x <= 1 + 1e-9 for x in curve)
