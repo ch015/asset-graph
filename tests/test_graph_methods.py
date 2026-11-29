@@ -137,3 +137,23 @@ def test_every_method_returns_a_permutation_of_the_observed_instances():
     for name, fn in G.GRAPH_METHODS.items():
         rng = np.random.default_rng(0) if name in G.GRAPH_NEEDS_RNG else None
         assert sorted(fn(obs, rng)) == ["va", "vb", "vc"], name
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_privesc_gain_fast_path_matches_closure(seed, monkeypatch):
+    rng = np.random.default_rng(seed)
+    g = AttackGraph()
+    g.entries["x"] = g.fact("entry:x", "entry")
+    kinds = ["net", "exec_low", "priv", "priv", "data"]
+    facts = [g.fact(f"{kinds[i % 5]}:{i}", kinds[i % 5]) for i in range(25)]
+    for f in facts:
+        if g.facts[f].kind == "data":
+            g.targets[f] = float(rng.uniform(1, 3))
+    for j in range(60):  # random graph with cycles, one precondition per action
+        u, v = rng.choice(len(facts), 2, replace=False)
+        g.add_action("R1" if j < 20 else "R4", [facts[u]], facts[v], f"v{j}" if j < 20 else None)
+    fast = G.privesc_gain(g)
+    monkeypatch.setattr(G, "_closure_values", lambda *_: None)
+    slow = G.privesc_gain(g)
+    assert fast.keys() == slow.keys()
+    assert all(fast[k] == pytest.approx(slow[k]) for k in fast)

@@ -132,13 +132,16 @@ class Propagator:
         return float(r.mean()), se
 
     def batch_patch_risk(self, base: Sequence[str], extra: Sequence[Sequence[str]],
-                         chunk_words: int = 4096) -> np.ndarray:
+                         chunk_words: int | None = None) -> np.ndarray:
         """Mean risk R(base ∪ extra[j]) for every j, evaluated on the same worlds.
 
         Candidate patch sets are stacked along the word axis (one copy of the
-        worlds per candidate) and propagated together, `chunk_words` words at a time.
+        worlds per candidate) and propagated together, `chunk_words` words at a
+        time. The default keeps the works matrix of one chunk near 32 MB.
         """
         words = self.w.valid.shape[0]
+        if chunk_words is None:
+            chunk_words = max(words, min(4096, (4 << 20) // max(1, len(self.g.actions))))
         base_works = self._works_patched(base)
         out = np.empty(len(extra), dtype=np.float64)
         per = max(1, chunk_words // words)

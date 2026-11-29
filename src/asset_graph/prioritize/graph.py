@@ -109,23 +109,100 @@ def hop_distance(g: AttackGraph) -> dict[str, float]:
     return out
 
 
+def _closure_values(g: AttackGraph, value: np.ndarray) -> np.ndarray | None:
+    """For an OR graph (every action has one precondition): for each fact f, the sum of
+    `value` over the facts reachable from f (f included). SCC condensation + bitsets.
+    Returns None if some action has several preconditions."""
+    n = len(g.facts)
+    if any(len(a.pre) != 1 for a in g.actions):
+        return None
+    succ: list[list[int]] = [[] for _ in range(n)]
+    for a in g.actions:
+        succ[a.pre[0]].append(a.post)
+    # iterative Tarjan
+    index = [-1] * n
+    low = [0] * n
+    on = [False] * n
+    comp = [-1] * n
+    stack: list[int] = []
+    order = 0
+    n_comp = 0
+    for root in range(n):
+        if index[root] >= 0:
+            continue
+        work = [(root, 0)]
+        while work:
+            v, i = work.pop()
+            if i == 0:
+                index[v] = low[v] = order
+                order += 1
+                stack.append(v)
+                on[v] = True
+            if i < len(succ[v]):
+                work.append((v, i + 1))
+                w = succ[v][i]
+                if index[w] < 0:
+                    work.append((w, 0))
+                elif on[w]:
+                    low[v] = min(low[v], index[w])
+                continue
+            if low[v] == index[v]:
+                while True:
+                    w = stack.pop()
+                    on[w] = False
+                    comp[w] = n_comp
+                    if w == v:
+                        break
+                n_comp += 1
+            if work:
+                u = work[-1][0]
+                low[u] = min(low[u], low[v])
+    # Tarjan numbers components in reverse topological order: successors first
+    words = (n + 63) // 64
+    reach = np.zeros((n_comp, words), dtype=np.uint64)
+    members: list[list[int]] = [[] for _ in range(n_comp)]
+    for v in range(n):
+        members[comp[v]].append(v)
+    csucc: list[set[int]] = [set() for _ in range(n_comp)]
+    for v in range(n):
+        for w in succ[v]:
+            if comp[w] != comp[v]:
+                csucc[comp[v]].add(comp[w])
+    one = np.uint64(1)
+    for c in range(n_comp):
+        for v in members[c]:
+            reach[c, v >> 6] |= one << np.uint64(v & 63)
+        for d in csucc[c]:
+            reach[c] |= reach[d]
+    bits = np.unpackbits(reach.view(np.uint8), axis=1, bitorder="little")[:, :n]
+    comp_val = bits.astype(np.float64) @ value
+    return comp_val[np.array(comp)]
+
+
 def privesc_gain(g: AttackGraph) -> dict[str, float]:
     """g_priv(v) in [0, 1] (see module notes)."""
-    by_pre = g.actions_by_pre()
-    raw: dict[str, float] = {}
+    value = np.array([(1.0 if f.kind == "priv" else 0.0) + g.targets.get(i, 0.0)
+                      for i, f in enumerate(g.facts)], dtype=np.float64)
     of_inst = g.actions_of_instance()
-    for inst, acts in sorted(of_inst.items()):
-        have = {g.actions[ai].post for ai in acts}
-        q = list(have)
-        while q:
-            f = q.pop()
-            for ai in by_pre[f]:
-                a = g.actions[ai]
-                if a.post not in have and all(p in have for p in a.pre):
-                    have.add(a.post)
-                    q.append(a.post)
-        raw[inst] = (sum(1 for f in have if g.facts[f].kind == "priv")
-                     + sum(g.targets.get(f, 0.0) for f in have))
+    raw: dict[str, float] = {}
+    fact_val = _closure_values(g, value)
+    if fact_val is not None and all(
+            len({g.actions[ai].post for ai in acts}) == 1 for acts in of_inst.values()):
+        for inst, acts in sorted(of_inst.items()):
+            raw[inst] = float(fact_val[g.actions[acts[0]].post])
+    else:  # general case: forward closure from the instance's conclusions
+        by_pre = g.actions_by_pre()
+        for inst, acts in sorted(of_inst.items()):
+            have = {g.actions[ai].post for ai in acts}
+            q = list(have)
+            while q:
+                f = q.pop()
+                for ai in by_pre[f]:
+                    a = g.actions[ai]
+                    if a.post not in have and all(p in have for p in a.pre):
+                        have.add(a.post)
+                        q.append(a.post)
+            raw[inst] = float(sum(value[f] for f in have))
     top = max(raw.values(), default=0.0)
     return {i: (v / top if top > 0 else 0.0) for i, v in raw.items()}
 
