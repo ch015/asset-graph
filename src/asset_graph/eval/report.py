@@ -58,12 +58,69 @@ def render(run_dir: Path) -> str:
     lines.append("  ".join(c.ljust(width[c]) for c in cols))
     for r in rows:
         lines.append("  ".join(_fmt(r[c]).ljust(width[c]) for c in cols))
+    extra = [c for c in rows[0] if c.split("@")[0] in ("P", "WPR", "PCR", "NG")
+             and not c.endswith("_excluded")]
+    if extra:
+        lines.append("")
+        lines.append("graph-path metrics (P@k on-path precision, WPR@k wasted patches, "
+                     "PCR@k cut entry-target pairs, NG@k vs O-greedy):")
+        cols = ["method"] + sorted(extra, key=lambda c: (c.split("@")[0], int(
+            c.split("@")[1].split("_")[0])))
+        width = {c: max(len(c), *(len(_fmt(r.get(c))) for r in rows)) for c in cols}
+        lines.append("  ".join(c.ljust(width[c]) for c in cols))
+        for r in rows:
+            lines.append("  ".join(_fmt(r.get(c)).ljust(width[c]) for c in cols))
+    ex = res.get("oracle_exact")
+    if ex:
+        lines.append("")
+        lines.append(f"O-exact: ran on {ex['n_envs_run']} environments, skipped "
+                     f"{ex['n_envs_skipped']}")
+        for m in ("B-combo", "G-reach", "G-greedy", "O-greedy"):
+            if m in ex.get("ng_exact", {}):
+                parts = ", ".join(f"NG_exact@{k}={_fmt(v['ng'])} (n={v['n_used']})"
+                                  for k, v in sorted(ex["ng_exact"][m].items()))
+                lines.append(f"  {m}: {parts}")
+    lines += _stats_lines(res.get("stats") or {})
     lines.append("")
     lines.append(f"results_sha256: {man['results_sha256']}")
     lines.append(f"code: {man['code']}")
     for s in man["data_snapshots"]:
         lines.append(f"data: {s['id']} sha256={s['sha256'][:16]}…")
     return "\n".join(lines) + "\n"
+
+
+def _ci(x) -> str:
+    return f"[{x[0]:.4f}, {x[1]:.4f}]"
+
+
+def _stats_lines(stats: dict) -> list[str]:
+    if not stats or "paired_aurrc" not in stats:
+        return []
+    label = stats.get("label", "exploratory")
+    out = ["", f"statistics ({label}, environments={stats['n_envs']}):"]
+    if label != "confirmatory":
+        out.append("  H1/H3-form rules below are applied to this run's data for reference; they "
+                   "are not the pre-registered confirmatory tests (DESIGN.md §2).")
+    dec = stats.get("decomposition")
+    if dec:
+        out.append(f"  delta_filter (G-reach - B-combo, AURRC): HL {dec['delta_filter']['hl']:.4f} "
+                   f"BCa95 {_ci(dec['delta_filter']['bca95'])}")
+        out.append(f"  delta_order (G-greedy - G-reach, AURRC): HL {dec['delta_order']['hl']:.4f} "
+                   f"BCa95 {_ci(dec['delta_order']['bca95'])}")
+    h1 = stats.get("h1")
+    if h1:
+        out.append(f"  H1-form test {h1['a']} - {h1['b']} at k={h1['k']}, margin {h1['margin']}: "
+                   f"HL {h1['hl']:.4f}, one-sided LB95 {h1['lb95']:.4f}, Wilcoxon p {h1['p']:.3g}"
+                   f" (x3 family {h1['p_family_adjusted']:.3g}) -> rule outcome: {h1['decision']}")
+    h3 = stats.get("h3")
+    if h3:
+        eff = ", ".join(f"{k} {h3[k]['mean']:.4f} {_ci(h3[k]['ci95'])}"
+                        for k in ("ME_reach", "ME_privesc", "ME_hop", "IE_reach_privesc"))
+        out.append(f"  H3-form factor effects (AURRC): {eff} -> rule outcome: {h3['decision']}")
+    out.append("  paired AURRC differences (HL, BCa95, Cliff's delta):")
+    for k, v in stats["paired_aurrc"].items():
+        out.append(f"    {k}: {v['hl']:.4f} {_ci(v['bca95'])} delta={v['cliffs_delta']:.3f}")
+    return out
 
 
 def _ratio(a: int, b: int) -> str:
