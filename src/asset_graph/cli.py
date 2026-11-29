@@ -1,4 +1,4 @@
-"""Command line: asset-graph fetch | synth | run | report."""
+"""Command line: asset-graph fetch | synth | run | sweep | report | label-sample | label-score."""
 
 from __future__ import annotations
 
@@ -51,6 +51,32 @@ def _run(args) -> int:
     return 0
 
 
+def _sweep(args) -> int:
+    from asset_graph.eval.runner import sweep
+
+    sweep(Path(args.experiment), Path(args.out))
+    return 0
+
+
+def _label_sample(args) -> int:
+    from asset_graph.eval.runner import load_experiment, prepare
+    from asset_graph.labeling import draw_sample, write_forms
+
+    prep = prepare(load_experiment(Path(args.experiment)))
+    sample = draw_sample(prep.signals, int(args.per_type), int(args.seed))
+    write_forms(prep.signals, sample, Path(args.out))
+    print(f"wrote {len(sample)} samples to {args.out} (give raters labeling-form.csv only)")
+    return 0
+
+
+def _label_score(args) -> int:
+    from asset_graph.labeling import score
+
+    print(json.dumps(score(Path(args.key), Path(args.rater_a), Path(args.rater_b)),
+                     indent=1, sort_keys=True))
+    return 0
+
+
 def _report(args) -> int:
     from asset_graph.eval.report import render
 
@@ -79,6 +105,24 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("experiment")
     r.add_argument("--out", default="runs")
     r.set_defaults(func=_run)
+
+    sw = sub.add_parser("sweep", help="run a noise sweep (rho*, DESIGN.md §7.5)")
+    sw.add_argument("experiment")
+    sw.add_argument("--out", default="runs")
+    sw.set_defaults(func=_sweep)
+
+    ls = sub.add_parser("label-sample", help="draw the impact-type labeling sample (§6.3)")
+    ls.add_argument("--experiment", required=True)
+    ls.add_argument("--per-type", default=50, type=int)
+    ls.add_argument("--seed", default=0, type=int)
+    ls.add_argument("--out", default="runs/labeling")
+    ls.set_defaults(func=_label_sample)
+
+    lsc = sub.add_parser("label-score", help="score two filled labeling forms")
+    lsc.add_argument("--key", required=True)
+    lsc.add_argument("--rater-a", required=True)
+    lsc.add_argument("--rater-b", required=True)
+    lsc.set_defaults(func=_label_score)
 
     rp = sub.add_parser("report", help="print the report of a run directory")
     rp.add_argument("run_dir")

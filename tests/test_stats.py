@@ -85,3 +85,10 @@ def test_pcr_and_wpr():
     g.add_action("R1", [e2], t, "v2")
     assert pcr_at_k(g, ["v1", "v2"], [1, 2]) == {1: 0.5, 2: 1.0}
     assert wpr_at_k([0.5, 0.5, 1.0], 2.0, 0.1, [1, 3]) == {1: 0.0, 3: pytest.approx(1 / 3)}
+
+
+def test_required_n_shrinks_with_effect_and_is_none_below_margin():
+    rng = np.random.default_rng(8)
+    x = rng.normal(0.0, 0.1, 30)
+    assert st.required_n(x + 0.30) < st.required_n(x + 0.15)
+    assert st.required_n(x + 0.05) is None

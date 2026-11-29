@@ -92,7 +92,23 @@ def h1_test(a: Sequence[float], b: Sequence[float], margin: float = 0.10,
             alpha: float = 0.05) -> dict:
     d = np.asarray(a, dtype=np.float64) - np.asarray(b, dtype=np.float64)
     return {"n": len(d), "margin": margin, "hl": hodges_lehmann(d),
-            "lb95": hl_lower_bound(d, alpha), "p": wilcoxon_greater(d, margin)}
+            "lb95": hl_lower_bound(d, alpha), "p": wilcoxon_greater(d, margin),
+            "sd": float(d.std(ddof=1)) if len(d) > 1 else None,
+            "n_required_power80": required_n(d, margin, alpha)}
+
+
+def required_n(d: Sequence[float], margin: float = 0.10, alpha: float = 0.05,
+               power: float = 0.8) -> int | None:
+    """Pilot-based N for the H1 test (§7.7): normal approximation of the one-sided test
+    of location > margin, with sd and HL from the pilot, divided by the Wilcoxon
+    asymptotic relative efficiency 3/pi. None if the pilot HL does not exceed the margin."""
+    x = np.asarray(d, dtype=np.float64)
+    delta = hodges_lehmann(x) - margin
+    sd = float(x.std(ddof=1))
+    if delta <= 0 or len(x) < 2:
+        return None
+    z = sps.norm.ppf(1 - alpha) + sps.norm.ppf(power)
+    return int(np.ceil((z * sd / delta) ** 2 / (3 / np.pi)))
 
 
 def decide_h1(p_holm: float, lb: float, margin: float = 0.10) -> str:
@@ -180,7 +196,9 @@ def h4_test(rhos: Sequence[float], diffs: np.ndarray, rng: np.random.Generator,
         idx = rng.integers(0, diffs.shape[0], size=diffs.shape[0])
         r = rho_star(rhos, diffs[idx].mean(axis=0))["rho_star"]
         boots.append(np.inf if r is None else r)
-    lo, hi = float(np.quantile(boots, 0.025)), float(np.quantile(boots, 0.975))
+    # inverted-CDF percentiles: no interpolation, so "no crossing" (inf) stays inf
+    lo = float(np.quantile(boots, 0.025, method="inverted_cdf"))
+    hi = float(np.quantile(boots, 0.975, method="inverted_cdf"))
     inside = 0 < lo and hi <= rhos[-1]
     pt = point["rho_star"]
     if inside:

@@ -294,7 +294,8 @@ def _metric(e: dict, m: str, metric: str, k: int | None):
 
 def _clean(obj):
     if isinstance(obj, float):
-        return _r(obj)
+        # strict JSON has no Infinity/NaN; rho* CIs use "inf" for "no crossing"
+        return _r(obj) if np.isfinite(obj) else str(obj)
     if isinstance(obj, dict):
         return {k: _clean(v) for k, v in obj.items()}
     if isinstance(obj, list | tuple):
@@ -478,4 +479,75 @@ def run(exp_path: Path, out_root: Path = Path("runs"), log=print) -> Path:
               "graph_sizes": _size_summary(sizes)}
     (out_dir / "timing.json").write_text(dumps(timing), encoding="utf-8")
     log(f"[{exp.name}] wrote {out_dir} results_sha256={results_sha}")
+    return out_dir
+
+
+def sweep(exp_path: Path, out_root: Path = Path("runs"), log=print) -> Path:
+    """E3-style sweep (DESIGN.md §7.5): one noise parameter over a grid, same seeds.
+
+    The experiment's `sweep` block names the parameter (`param`, e.g. rho_miss),
+    the grid (`values`) and the two methods compared (`a`, `b`, default G-greedy
+    and B-combo). For every environment seed and grid value the environment is
+    regenerated with only that parameter changed (paired across the grid), and
+    D(rho) = mean_i AURRC(a) - AURRC(b), rho* and its bootstrap CI are computed.
+    Writes sweep.json (hashed), run_manifest.json and timing.json.
+    """
+    t_start = time.time()
+    exp = load_experiment(exp_path)
+    sw = exp.cfg["sweep"]
+    param = sw["param"]
+    values = [float(v) for v in sw["values"]]
+    a, b = sw.get("a", "G-greedy"), sw.get("b", "B-combo")
+    prep = prepare(exp)
+    sub_cfg = {**exp.cfg, "methods": [a, b], "oracles": {}, "pcr": False}
+    sub = Prepared(Experiment(exp.path, sub_cfg), prep.store, prep.profile, prep.rules,
+                   prep.signals, prep.leakage, prep.outcomes, prep.pool, prep.noise,
+                   prep.variants)
+    base = prep.noise.as_dict()
+    seeds = exp.seeds()
+    table: dict[str, list] = {}
+    timer: dict[str, float] = {}
+    for v in values:
+        noise = Noise.from_cfg({**base, param: v})
+        rows = []
+        for seed in seeds:
+            rec = evaluate_env(sub, environment(sub, seed, noise), timer)
+            rows.append(None if "excluded" in rec else
+                        [rec["methods"][a]["aurrc"], rec["methods"][b]["aurrc"]])
+        table[str(v)] = rows
+        log(f"[{exp.name}] {param}={v}: done, {time.time() - t_start:.1f}s")
+    keep = [i for i in range(len(seeds)) if all(table[str(v)][i] is not None for v in values)]
+    diffs = np.array([[table[str(v)][i][0] - table[str(v)][i][1] for v in values]
+                      for i in keep])
+    h4 = st.h4_test(values, diffs, stream(seeds[0], "bootstrap"),
+                    int(sw.get("n_boot", 2000))) if len(keep) >= 3 else None
+    result = {"asset_graph_version": asset_graph.__version__, "name": exp.name,
+              "param": param, "values": values, "a": a, "b": b, "seeds": exp.cfg["seeds"],
+              "noise_base": base, "truth_model": sub_cfg.get("truth_model")
+              or prep.profile["truth"]["model"], "profile": prep.profile["name"],
+              "label": (exp.cfg.get("stats") or {}).get("label", "exploratory"),
+              "n_envs_used": len(keep), "n_envs_excluded": len(seeds) - len(keep),
+              "aurrc": table, "h4": _clean(h4) if h4 else None}
+    out_dir = Path(out_root) / exp.name
+    out_dir.mkdir(parents=True, exist_ok=True)
+    text = dumps(result)
+    (out_dir / "sweep.json").write_text(text, encoding="utf-8")
+    sha = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    repo = Path(asset_graph.__file__).resolve().parents[2]
+    manifest = {"asset_graph_version": asset_graph.__version__, "code": _git_commit(repo),
+                "experiment": {"file": exp.path.name, "sha256": sha256_file(exp.path)},
+                "profile_sha256": sha256_file(exp.rel(exp.cfg["profile"])),
+                "rules_sha256": sha256_file(exp.rel(exp.cfg["rules"])),
+                "variants_sha256": (sha256_file(exp.rel(exp.cfg["variants"]))
+                                    if exp.cfg.get("variants") else None),
+                "leakage_checks": {"status": "passed", **prep.leakage},
+                "sweep_sha256": sha}
+    (out_dir / "run_manifest.json").write_text(dumps(manifest), encoding="utf-8")
+    timing = {"elapsed_s": round(time.time() - t_start, 2), "platform": platform.platform(),
+              "seconds_total": {k: round(t, 3) for k, t in sorted(timer.items())}}
+    (out_dir / "timing.json").write_text(dumps(timing), encoding="utf-8")
+    log(f"[{exp.name}] wrote {out_dir} sweep_sha256={sha}")
+    if h4:
+        log(f"[{exp.name}] D({param}) = {[round(x, 4) for x in h4['D']]}; rho* = "
+            f"{h4['rho_star']} CI95 {h4['ci95']} -> rule outcome: {h4['decision']}")
     return out_dir

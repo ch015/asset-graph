@@ -112,6 +112,8 @@ def _stats_lines(stats: dict) -> list[str]:
         out.append(f"  H1-form test {h1['a']} - {h1['b']} at k={h1['k']}, margin {h1['margin']}: "
                    f"HL {h1['hl']:.4f}, one-sided LB95 {h1['lb95']:.4f}, Wilcoxon p {h1['p']:.3g}"
                    f" (x3 family {h1['p_family_adjusted']:.3g}) -> rule outcome: {h1['decision']}")
+        out.append(f"    sd of d {h1['sd']:.4f}; N for 80% power at this HL: "
+                   f"{h1['n_required_power80'] or 'none (HL <= margin)'}")
     h3 = stats.get("h3")
     if h3:
         eff = ", ".join(f"{k} {h3[k]['mean']:.4f} {_ci(h3[k]['ci95'])}"
