@@ -1,0 +1,10 @@
+# Install once with `uvx pre-commit install` (pre-commit is not a project dependency).
+# The hook only blocks account-ID and access-key-shaped strings (DESIGN.md §13).
+repos:
+  - repo: local
+    hooks:
+      - id: asset-graph-check-secrets
+        name: block cloud account IDs and access keys
+        entry: python scripts/check_secrets.py
+        language: system
+        types: [text]

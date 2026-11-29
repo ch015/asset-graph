@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+
+# Secrets (never commit real values)
+.env
+.env.*
+!.env_template
+
+# Downloaded third-party data and generated outputs
+data/raw/
+data/cache/
+runs/
+envs/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/

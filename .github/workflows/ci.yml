@@ -1,0 +1,33 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # No secrets are used by any step. Tests use local fixtures only.
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - name: Install (locked)
+        run: uv sync --locked --python ${{ matrix.python }}
+      - name: Lint
+        run: uv run ruff check .
+      - name: Secret-pattern guard
+        run: git ls-files -z | xargs -0 uv run python scripts/check_secrets.py
+      - name: Tests (includes leakage and information-flow tests)
+        run: uv run pytest
+      - name: Sample run twice, results hash must match
+        run: |
+          uv run asset-graph run experiments/sample-fixture.yaml --out runs/a
+          uv run asset-graph run experiments/sample-fixture.yaml --out runs/b
+          cmp runs/a/sample-fixture/results.json runs/b/sample-fixture/results.json
