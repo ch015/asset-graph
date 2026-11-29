@@ -143,7 +143,7 @@ uvx pre-commit install                       # 선택: 계정 ID·키 형식 문
 
 CI(`.github/workflows/ci.yml`)는 Python 3.12/3.13/3.14에서 잠금 설치, 린트, 비밀 패턴 검사, 테스트, 샘플 2회 실행 해시 비교를 합니다. 비밀값을 쓰는 job은 없습니다. `uv run pytest`도 CI와 같은 `ruff check .`를 실행하고(`tests/test_lint.py`), pre-commit 훅에도 같은 린트가 있습니다.
 
-CI 상태: 커밋 `060b24f`부터 `4f02934`까지는 린트 오류 1건 때문에 GitHub Actions의 세 job이 모두 테스트 전에 실패했습니다. 커밋 `fb65b29`에서 고쳤고, CI의 린트 단계를 로컬에서 그대로 실행해 통과를 확인했습니다. 수정 뒤의 원격 CI 실행 결과는 push 후 확인합니다.
+CI 상태: 커밋 `060b24f`부터 `4f02934`까지는 린트 오류 1건 때문에 GitHub Actions의 세 job이 모두 테스트 전에 실패했습니다. 커밋 `fb65b29`에서 고쳤습니다. 이 수정을 포함한 커밋 `2a89065`의 GitHub Actions CI는 Python 3.12/3.13/3.14 세 job 모두 성공했습니다. Linux(ubuntu-latest)의 샘플 결과 해시가 macOS arm64의 값(`e9585a99…`)과 같은지는 CI 로그를 확인하지 못해 미확인입니다. CI는 같은 플랫폼 안에서 두 번 실행한 결과가 같은지만 검사합니다.
 
 ## 로드맵 요약
 
