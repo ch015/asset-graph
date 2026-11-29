@@ -112,11 +112,10 @@ def _nested_cve_zip(path, ids):
 
 def test_cve5_reads_deflated_inner_zip_forward_only(tmp_path, monkeypatch):
     """Regression: name-order reads rewound the deflated stream once per record."""
+    import random
     import zipfile
 
     from asset_graph.ingest.cve5 import load_records
-
-    import random
 
     ids = [f"SYN-2020-{n:04d}" for n in range(1, 61)] + ["SYN-2020-10000"]
     random.Random(0).shuffle(ids)

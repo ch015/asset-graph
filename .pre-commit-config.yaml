@@ -1,10 +1,17 @@
 # Install once with `uvx pre-commit install` (pre-commit is not a project dependency).
-# The hook only blocks account-ID and access-key-shaped strings (DESIGN.md §13).
+# Hooks run from the project environment created by `uv sync --locked`.
 repos:
   - repo: local
     hooks:
+      # blocks account-ID and access-key-shaped strings (DESIGN.md §13)
       - id: asset-graph-check-secrets
         name: block cloud account IDs and access keys
         entry: python scripts/check_secrets.py
         language: system
         types: [text]
+      # same lint as the CI "Lint" step, so a lint error cannot reach CI (review M-02)
+      - id: ruff-check
+        name: ruff check (same as CI)
+        entry: uv run ruff check
+        language: system
+        types: [python]
