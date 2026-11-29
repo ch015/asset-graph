@@ -40,6 +40,7 @@ anything derived from it, follow the terms below.
 
 Software dependencies (installed by uv, not vendored)
 -----------------------------------------------------
-numpy (BSD-3-Clause and bundled permissive licenses), PyYAML (MIT);
+numpy (BSD-3-Clause and bundled permissive licenses), PyYAML (MIT),
+SciPy (BSD-3-Clause and bundled permissive licenses);
 development only: pytest (MIT), ruff (MIT), hatchling (MIT).
 No GPL/AGPL code is used (see DESIGN.md §4.4).

@@ -1,6 +1,6 @@
 [project]
 name = "asset-graph"
-version = "0.1.0"
+version = "0.2.0"
 description = "Attack-graph research library: compare vulnerability prioritization methods on synthetic environments with point-in-time CVE/EPSS/KEV signals."
 readme = "README.md"
 license = "MIT"
