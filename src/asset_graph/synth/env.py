@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass
 
 from asset_graph.attack.rules import derive
@@ -38,13 +39,16 @@ def make_environment(profile: dict, rules: dict, signals: dict[str, Signal], out
     # deletion rule (a): a CVE removed from KEV before t0+delta keeps its observed
     # KEV(t0) = 1, but its "known exploited" truth component is 0
     kev_truth = {c: bool(signals[c].kev and c not in out.deleted) for c in used}
-    p = true_probabilities(g, rules, profile["truth"], signals, y, cve_of_instance, kev_truth, rng)
+    # own stream (review m-03): generator changes must not move the truth noise eps_e
+    p = true_probabilities(g, rules, profile["truth"], signals, y, cve_of_instance, kev_truth,
+                           stream(seed, "truth"))
     true = TrueGraph(g, p, dict(world.entry_weights), y, {c: pool.stratum_of[c] for c in used})
     vulns = tuple(
         ObservedVuln(i, c, comp, w, signals[c]) for i, c, comp, w in world.instances
     )
+    # Ĝ gets its own copy (review m-04): a method that mutates it cannot touch G*
     observed = ObservedGraph(
-        graph=g, vulns=vulns,
+        graph=copy.deepcopy(g), vulns=vulns,
         internet_facing=frozenset(w.id for w in world.workloads if w.internet_facing),
     )
     on_path = frozenset(on_path_instances(g))

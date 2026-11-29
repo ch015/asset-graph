@@ -62,9 +62,50 @@ def test_environment_is_deterministic_and_separated(store):
     assert ((e1.true.p > 0) & (e1.true.p <= 1)).all()
 
 
+def test_truth_noise_does_not_depend_on_generator_consumption(store, monkeypatch):
+    """Review m-03: eps_e must come from its own stream, not the generator's.
+
+    If the generator draws more random numbers (e.g. a new optional step) but
+    builds the same world, the truth probabilities must not move.
+    """
+    import asset_graph.synth.env as env_mod
+
+    sig = build(store, T0)
+    out = outcomes(store, T0, 180)
+    prof = _profile()
+    pool = build_pool(sig, out, 0.03, 0.02, 2025)
+    rules = load_rules(Path(ROOT / "rules" / "attack-rules-v0.yaml"))
+    base = make_environment(prof, rules, sig, out, pool, seed=5)
+    orig = env_mod.generate
+
+    def generate_then_draw_more(profile, pool_, rng):
+        world = orig(profile, pool_, rng)
+        rng.random(1000)
+        return world
+
+    monkeypatch.setattr(env_mod, "generate", generate_then_draw_more)
+    again = make_environment(prof, rules, sig, out, pool, seed=5)
+    assert again.world.instances == base.world.instances
+    assert np.array_equal(again.true.p, base.true.p)
+
+
 def test_streams_are_independent():
     a = stream(7, "eval").random(5)
     s = stream(7, "synth")
     s.random(1000)  # consuming one stream must not move another
     assert np.array_equal(a, stream(7, "eval").random(5))
-    assert not np.array_equal(a, stream(7, "select").random(5))
+    assert not np.array_equal(a, stream(7, "truth").random(5))
+
+
+def test_observed_graph_is_a_separate_copy(store):
+    """Review m-04: a method that mutates Ĝ must not change the evaluation graph G*."""
+    sig = build(store, T0)
+    out = outcomes(store, T0, 180)
+    pool = build_pool(sig, out, 0.03, 0.02, 2025)
+    rules = load_rules(Path(ROOT / "rules" / "attack-rules-v0.yaml"))
+    env = make_environment(_profile(), rules, sig, out, pool, seed=2)
+    assert env.observed.graph is not env.true.graph
+    n = len(env.true.graph.actions)
+    env.observed.graph.actions.clear()
+    env.observed.graph.targets.clear()
+    assert len(env.true.graph.actions) == n and env.true.graph.targets
