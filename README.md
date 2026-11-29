@@ -1,23 +1,23 @@
 # asset-graph
 
-> **상태: v0.1 (연구용 초기 구현).** 점수 기반 기준선과 평가기까지 동작합니다. 그래프 기반 우선순위 방법은 아직 없습니다(v0.2). 아래 ["v0.1에서 되는 것과 안 되는 것"](#v01에서-되는-것과-안-되는-것)을 먼저 보세요. 설계 전체는 [DESIGN.md](DESIGN.md)에 있습니다.
+> **상태: v0.2 (연구용 구현).** 점수 기반 기준선, 그래프 기반 우선순위 방법, 오라클, 관측 노이즈와 규칙 불일치, 통계 검정이 동작합니다. **확증 실험은 아직 하지 않았습니다.** 사전 등록은 초안 상태이고 서명 태그가 없습니다. 아래 ["v0.2에서 되는 것과 안 되는 것"](#v02에서-되는-것과-안-되는-것)을 먼저 보세요. 설계 전체는 [DESIGN.md](DESIGN.md)에 있습니다.
 
 자산, 신원, 권한, 취약점을 **하나의 공격 그래프**로 모델링해 공격 경로를 찾고 위험 우선순위를 매기는 연구 라이브러리입니다. 합성 클라우드 환경 생성기가 들어 있어서, 정답을 아는 환경에서 우선순위 방법을 재현 가능하게 비교할 수 있습니다.
 
 ## 빠른 시작
 
-필요한 것: [uv](https://docs.astral.sh/uv/)(검증한 버전 0.12.19), git. Python은 uv가 `.python-version`(3.12)에 맞춰 준비합니다. 지원 런타임은 **CPython 3.12, 3.13, 3.14**입니다.
+필요한 것: [uv](https://docs.astral.sh/uv/)(검증한 버전 0.12.19), git. Python은 uv가 `.python-version`(3.12)에 맞춰 준비합니다. 지원 런타임은 **CPython 3.12, 3.13, 3.14**입니다. 비밀값이나 API 키는 필요 없습니다(`.env_template` 참고).
 
 ```bash
 git clone https://github.com/ch015/asset-graph.git
 cd asset-graph
 uv sync --locked                                        # 잠금 파일 그대로 설치
 uv run pytest                                           # 전체 테스트 (네트워크 없음)
-uv run asset-graph run experiments/sample-fixture.yaml  # 샘플 실행 (합성 fixture, 네트워크 없음)
+uv run asset-graph run experiments/sample-fixture.yaml  # 샘플 실행 (합성 fixture, 네트워크 없음, 약 20초)
 uv run asset-graph report runs/sample-fixture           # 저장된 결과 다시 보기
 ```
 
-샘플 실행은 `examples/fixture/`의 **합성 데이터**(ID가 `SYN-`로 시작)만 씁니다. 비밀값이나 API 키는 필요 없습니다. 출력 첫 부분은 다음과 같습니다.
+샘플 실행은 `examples/fixture/`의 **합성 데이터**(ID가 `SYN-`로 시작)만 씁니다. `small-startup` 환경 20개에 기준 노이즈(ρ_miss = 0.2, η = 0.1)를 넣고, 모든 방법과 오라클 2종을 돌립니다. 출력은 방법별 AURRC·RR@k 표, 경로 지표 표(P@k, WPR@k, PCR@k, NG@k), O-exact 요약, 통계(Δ_filter/Δ_order, H1·H3 형식 규칙 적용, 쌍대 비교) 순서입니다.
 
 ```
 Synthetic truth graph results (합성 진리 그래프 기준). These numbers describe synthetic
@@ -25,66 +25,118 @@ environments only and are not risk estimates for any real organization.
 
 run: sample-fixture  profile=small-startup  truth=T-A  t0=2025-04-01  delta=180d
 environments: 20 used / 20 generated (excluded: 0)  K=50  M_eval=1000
-mean f_on=...  share_L1=...  share_L2=...  cvss_missing=...  instances/env=...
-on-path rate: CVSS present .../..., CVSS missing .../...; on-path instances with CVSS ...
 ...
 method            aurrc_mean  aurrc_sd  rr@5_mean  rr@10_mean  rr@20_mean  ...
 B-random          ...
 ```
 
-같은 커밋에서 다시 실행하면 `results.json`의 sha256(`results_sha256`)이 같습니다. CI 워크플로에 이 검사가 들어 있습니다(원격 실행 상태는 [개발](#개발) 절 참고).
+같은 커밋에서 다시 실행하면 `results.json`의 sha256(`results_sha256`)이 같습니다. CI가 이 검사를 합니다.
 
 ## 실데이터로 실행 (네트워크 필요)
 
-`experiments/e1-small.yaml`은 t₀ = 2025-04-01, Δ = 180일의 **실제 시점 스냅샷**으로 돌립니다(v0.1 완료 기준 실험).
+실험 파일은 t₀ = 2025-04-01, Δ = 180일의 **실제 시점 스냅샷**(KEV git 커밋, EPSS 일자 파일, cvelistV5 일일 릴리스)을 씁니다. 환경은 합성이고, 구성 요소에 붙는 CVE와 그 CVSS·EPSS·KEV 값만 실데이터입니다.
 
 ```bash
-uv run asset-graph fetch --manifest data/manifest.yaml   # 약 0.42 GB, sha256 검증
-uv run asset-graph run experiments/e1-small.yaml          # 환경 200개
+uv run asset-graph fetch --manifest data/manifest.yaml        # 약 0.42 GB, sha256 검증
+uv run asset-graph run experiments/e1-small.yaml               # small, 노이즈 없음(E0 상한 참조), 약 2분
+uv run asset-graph run experiments/e1-small-ref.yaml           # small, 기준 노이즈, T-A, 약 3분
+uv run asset-graph run experiments/e1-small-tb.yaml            # 같은 조건, 진리 모델 T-B
+uv run asset-graph run experiments/e1-small-tc.yaml            # 같은 조건, 진리 모델 T-C
+uv run asset-graph run experiments/e1-small-uniform.yaml       # 균등 추출 민감도
+uv run asset-graph run experiments/pilot-mid.yaml              # mid-enterprise 예비 실험(시드 2000~2029), 약 5분
+uv run asset-graph sweep experiments/pilot-mid-sweep.yaml      # ρ_miss 0~0.9 스윕(예비), 약 7분
+uv run asset-graph run experiments/large-sample.yaml           # multi-account-large 3개 환경(시간 측정), 약 20분
 ```
 
-- `fetch`는 [data/manifest.yaml](data/manifest.yaml)에 적힌 4개 파일을 `data/raw/`에 내려받고 sha256을 확인합니다. KEV는 git 커밋 2개, EPSS는 2025-03-31 파일, CVE는 cvelistV5 2025-04-01 릴리스입니다. 체크섬이 다르면 실패합니다. 내려받은 데이터는 커밋하지 않습니다(`.gitignore`).
-- 네트워크가 필요한 단계는 `fetch` 하나뿐입니다. 테스트는 `fetch`를 호출하지 않습니다.
-- CVE 레코드 요약은 처음 한 번 `data/cache/`에 저장됩니다. 측정값(Apple Silicon 노트북 1대, Python 3.12, 커밋 `df07787`): 첫 실행 약 30초(CVE 레코드 약 28.8만 건 파싱, 최대 메모리 약 0.58 GB), 캐시 사용 시 약 13초. 캐시를 쓴 실행과 처음부터 파싱한 실행의 결과 해시가 같았습니다.
-- 민감도 조건 "CVSS 점수가 있는 CVE만 풀에 넣기"는 `uv run asset-graph run experiments/e1-small-cvss-only.yaml`로 돌립니다.
+- `fetch`는 [data/manifest.yaml](data/manifest.yaml)의 4개 파일을 `data/raw/`에 내려받고 sha256을 확인합니다. 체크섬이 다르면 실패합니다. 내려받은 데이터는 커밋하지 않습니다. 네트워크가 필요한 단계는 `fetch` 하나뿐이고, 테스트는 `fetch`를 호출하지 않습니다.
+- 시간은 Apple Silicon 노트북 1대(Python 3.12, 단일 프로세스)에서 잰 값입니다.
+- `experiments/confirm-mid.yaml`과 `confirm-mid-sweep.yaml`은 **확증 실험**입니다. 사전 등록 태그 `prereg-v1`이 없으면 실행기가 거부합니다. v0.2에서는 돌리지 않았습니다.
 
-### v0.1 실측 결과와 읽는 법
+## v0.2 실측 결과와 읽는 법
 
-커밋 `df07787` 코드, 환경 200개, M_eval = 2000, 제외된 환경 0개. e1-small을 두 번 실행한 `results.json`이 바이트 단위로 같았습니다(`results_sha256` `80c9204a…`, CVSS 보유 조건은 `597ae164…`). 괄호 안은 환경 간 표준편차입니다. 환경당 몬테카를로 표준오차(AURRC)는 0.002~0.009로 환경 간 편차보다 훨씬 작습니다.
+모든 수치는 코드 커밋 `d871e4b`를 새로 clone한 작업 트리(수정 없음, 매니페스트 `dirty: false`)에서 낸 값입니다. 진리 모델 계수는 v0.1 임시값이고, τ_e·κ 보정은 하지 않았습니다("조정 없음" 조건). **모든 결과는 합성 진리 그래프 기준이며 실제 조직의 위험이나 실제 방법 우열이 아닙니다.** 어느 결과도 확증 검정이 아닙니다. `small-startup` 결과는 탐색 셀이고, `mid-enterprise` 결과는 사전 등록 전의 예비 실험입니다.
 
-| 방법 | AURRC, 전체 풀 | RR@10, 전체 풀 | k₅₀ KM 중앙값 (중도절단/200), 전체 풀 | AURRC, CVSS 보유 풀 |
-|---|---|---|---|---|
-| B-random | 0.062 (0.095) | 0.021 | >50 (183) | 0.028 (0.045) |
-| B-cvss | 0.410 (0.190) | 0.243 | 26 (49) | 0.154 (0.137) |
-| B-epss | 0.153 (0.157) | 0.089 | >50 (164) | 0.090 (0.102) |
-| B-kev-cvss | 0.410 (0.186) | 0.227 | 26 (49) | 0.155 (0.130) |
-| B-combo | 0.282 (0.177) | 0.140 | 42 (74) | 0.145 (0.126) |
-| B-cvss-na-random (민감도) | 0.218 (0.167) | 0.103 | >50 (131) | 0.154 (0.137) |
-| B-cvss-na-median (민감도) | 0.387 (0.198) | 0.243 | 28 (85) | 0.154 (0.137) |
+### AURRC / RR@10 (환경 평균)
 
-**이 표를 "CVSS가 EPSS보다 낫다"로 읽으면 안 됩니다.** 독립 검토(M-03)가 지적한 구성 효과가 결과를 크게 좌우합니다.
+| 방법 | small, 노이즈 없음 (E0) | small, 기준 노이즈 T-A | small, T-B | small, T-C | mid 예비 (N = 30), T-A |
+|---|---|---|---|---|---|
+| B-random | 0.062 / 0.021 | 0.065 / 0.022 | 0.078 / 0.026 | 0.076 / 0.025 | 0.001 / 0.000 |
+| B-cvss | 0.410 / 0.243 | 0.413 / 0.244 | 0.396 / 0.248 | 0.368 / 0.215 | 0.013 / 0.002 |
+| B-epss | 0.153 / 0.089 | 0.156 / 0.095 | 0.137 / 0.079 | 0.124 / 0.070 | 0.008 / 0.003 |
+| B-kev-cvss | 0.410 / 0.227 | 0.413 / 0.224 | 0.381 / 0.201 | 0.354 / 0.175 | 0.016 / 0.006 |
+| B-combo | 0.282 / 0.140 | 0.286 / 0.142 | 0.256 / 0.118 | 0.235 / 0.108 | 0.018 / 0.005 |
+| B-exposure | 0.575 / 0.476 | 0.479 / 0.390 | 0.444 / 0.371 | 0.420 / 0.349 | 0.081 / 0.033 |
+| G-reach | 0.523 / 0.318 | 0.468 / 0.287 | 0.430 / 0.266 | 0.405 / 0.242 | 0.032 / 0.008 |
+| G-exposure-hop | 0.648 / 0.673 | 0.553 / 0.524 | 0.510 / 0.494 | 0.485 / 0.471 | 0.284 / 0.109 |
+| G-privesc | 0.507 / 0.273 | 0.507 / 0.273 | 0.463 / 0.248 | 0.439 / 0.231 | 0.028 / 0.009 |
+| G-centrality | 0.342 / 0.236 | 0.334 / 0.223 | 0.303 / 0.196 | 0.281 / 0.183 | 0.039 / 0.031 |
+| G-mincut | 0.649 / 0.674 | 0.535 / 0.481 | 0.495 / 0.454 | 0.471 / 0.433 | 0.202 / 0.083 |
+| G-greedy | 0.570 / 0.442 | 0.491 / 0.350 | 0.454 / 0.329 | 0.429 / 0.307 | 0.056 / 0.039 |
+| G-greedy-noepss | 0.647 / 0.662 | 0.530 / 0.455 | 0.492 / 0.432 | 0.467 / 0.410 | 0.159 / 0.099 |
+| G-factor-111 | 0.553 / 0.369 | 0.487 / 0.320 | 0.447 / 0.299 | 0.424 / 0.278 | 0.042 / 0.031 |
+| O-greedy (오라클) | 0.654 / 0.668 | 0.650 / 0.668 | 0.600 / 0.615 | 0.581 / 0.590 | 0.417 / 0.225 |
 
-- CVSS가 없는 CVE는 영향 유형을 정할 수 없어 대부분 공격 간선이 없는 `other`가 됩니다. 그래서 CVSS 결측과 "경로 밖"이 거의 같은 집합입니다. 전체 풀에서 경로 위 비율은 CVSS 있음 32.5%(4,440/13,665), CVSS 없음 0.7%(155/22,245)이고, 경로 위 인스턴스의 96.6%가 CVSS를 가집니다.
-- 그 결과 `B-cvss`의 "결측은 맨 뒤" 규칙은 경로 밖 인스턴스를 걸러내는 필터처럼 작동합니다. 결측을 무작위 위치에 넣으면(`B-cvss-na-random`) AURRC가 0.410에서 0.218로 떨어집니다.
-- CVSS가 있는 CVE만 쓰면 B-cvss와 B-epss의 AURRC 차이가 0.257에서 0.064로 줄고, B-combo(0.145)가 B-cvss(0.154)에 가까워집니다. 이 조건에서는 결측이 없으므로 두 민감도 변형이 B-cvss와 같습니다.
-- 진리 모델 T-A의 계수는 임시값이고 영향 유형(CVSS 벡터에서 유도)에 기대므로, CVSS 계열이 유리한 구조가 남아 있습니다. 프로파일은 하나뿐이고 통계 검정·부트스트랩 신뢰구간은 아직 없습니다(v0.2).
+- `small-startup`: 환경 200개(평가 시드 0~199), M_eval = 2,000, 제외 0개. 결과 해시는 E0 `42beed54…`, 기준 노이즈 `001297b2…`, T-B `aeab201e…`, T-C `6a9cbc4a…`입니다. 실행 시간은 130~181초입니다. O-exact는 200개 환경 모두에서 돌았습니다(경로 위 후보 ≤ 60).
+- `mid-enterprise` 예비: 환경 30개(시드 2000~2029), 환경당 VulnInstance 평균 2,019개, 해시 `af5b3708…`, 286초, 최대 메모리 0.57 GB.
+- 전체 표(방법 23개, k₅₀·P@k·WPR@k·PCR@k·NG@k 포함)는 `uv run asset-graph report runs/<실험>`으로 봅니다.
 
-실제 조직의 위험이나 실제 방법 우열로 읽지 마세요. v0.1 결과의 용도는 평가기와 데이터 파이프라인이 끝까지 결정론적으로 돈다는 것을 보이는 데 있습니다.
+### 통계 요약 (HL 추정치와 BCa 95% CI, AURRC)
 
-## v0.1에서 되는 것과 안 되는 것
+| 항목 | small E0 | small 기준 노이즈 T-A | mid 예비 |
+|---|---|---|---|
+| Δ_filter = G-reach − B-combo | 0.240 [0.221, 0.259] | 0.178 [0.158, 0.200] | 0.006 [0.002, 0.018] |
+| Δ_order = G-greedy − G-reach | 0.037 [0.028, 0.044] | 0.011 [0.006, 0.019] | 0.019 [0.012, 0.033] |
+| H1 형식(G-greedy − B-combo, RR@10, 여유 0.10): HL / 단측 LB95 → 규칙 결과 | 0.299 / 0.268 → 지지 | 0.192 / 0.160 → 지지 | 0.025 / 0.012 → 부분 지지 |
+| H3 형식(요인 설계) | 지지 안 됨 | 지지 안 됨 | 지지 안 됨 |
 
-| 구분 | 되는 것 (v0.1) | 아직 안 되는 것 |
+읽는 법:
+
+- **H1·H3 "규칙 결과"는 확증 판정이 아닙니다.** DESIGN.md §2.2의 규칙을 이 실행의 데이터에 적용해 본 값입니다. H1의 확증 셀은 `mid-enterprise` 평가 시드이고 아직 돌리지 않았습니다.
+- **mid 예비에서 H1 형식 효과는 여유 0.10보다 훨씬 작습니다**(HL 0.025). 검정력 근사로는 N을 늘려도 "지지"에 닿지 않습니다. 사전 등록 초안([docs/prereg/prereg-v1.md](docs/prereg/prereg-v1.md) §6)에 이 결과를 남겼고, 여유는 바꾸지 않았습니다. 이 셀에서는 오라클의 RR@10도 0.225에 그칩니다. 피싱 사용자와 유출 키처럼 취약점 없이 목표에 닿는 진입점이 위험의 큰 몫이어서, 인스턴스 패치만으로 줄일 수 있는 위험이 작기 때문입니다.
+- **small에서 그래프 방법의 이득은 대부분 Δ_filter(경로 밖 걸러내기)입니다.** 노이즈가 없을 때 0.240, 기준 노이즈에서 0.178이고, 경로 위 순서를 바꾼 몫(Δ_order)은 0.01~0.04입니다. DESIGN.md §6.1이 예고한 구성 효과입니다. f_on(경로 위 인스턴스 비율)은 small 평균 0.128입니다.
+- **p̂를 EPSS로 만든 `G-greedy`가 유형별 고정값을 쓴 `G-greedy-noepss`보다 낮습니다**(모든 조건). EPSS가 대부분 매우 작아 p̂ ≈ 0인 간선이 많기 때문입니다(DESIGN.md §9.3 v0.2 메모). 조정 없음 조건의 결과이며, κ·τ_e 보정은 하지 않았습니다.
+- **생성기 건전성 점검 S1(T-C에서 B-combo > B-cvss)은 실패했습니다**: T-C에서 B-cvss − B-combo = 0.129 [0.113, 0.145]. v0.1에서 본 "CVSS 결측은 맨 뒤" 규칙의 필터 효과가 T-C에서도 남기 때문으로 보입니다. DESIGN.md §2.3에 따라 진리 모델은 바꾸지 않았습니다.
+- 진리 모델 T-B/T-C에서도 방법 간 순위는 T-A와 대체로 같고 값만 조금 낮았습니다. small 환경에서는 진리 확률보다 그래프 구조가 결과를 더 크게 좌우한다는 뜻입니다.
+- WPR@k는 대부분의 방법에서 0.7~1.0입니다. ε_MC(R(G\*) 표준오차의 2배)가 단일 패치 효과보다 큰 경우가 많아서이며, 오라클도 0.3~0.7입니다(정의 재검토는 사전 등록 결정 항목 C8).
+
+### ρ_miss 스윕 (H4 형식, mid 예비)
+
+`pilot-mid-sweep`: mid-enterprise, T-A, η = 0.1, 시드 2000~2029(N = 30, 제외 0), 394초, 해시 `02636efa…`. 같은 환경 시드에서 ρ_miss만 바꿨고, G\*는 ρ에 따라 바뀌지 않습니다(그래서 B-combo AURRC는 모든 ρ에서 0.0178로 같습니다).
+
+| ρ_miss | 0 | 0.1 | 0.2 | 0.3 | 0.4 | 0.5 | 0.6 | 0.7 | 0.8 | 0.9 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| AURRC G-greedy | 0.089 | 0.070 | 0.056 | 0.046 | 0.044 | 0.038 | 0.025 | 0.022 | 0.018 | 0.018 |
+| D(ρ) = G-greedy − B-combo | 0.072 | 0.053 | 0.038 | 0.028 | 0.026 | 0.021 | 0.008 | 0.004 | −0.000 | 0.000 |
+
+첫 교차 ρ\* = 0.79(교차 2회), 부트스트랩 95% 구간 [0.59, ∞) → H4 규칙 결과 "부분 지지"(점추정만 (0, 0.9] 안). ρ = 0.8~0.9에서 D가 0 근처를 오가므로 교차 시점은 불안정합니다. 예비 실험이며 확증 판정이 아닙니다.
+
+### 계산 예산 실측 (DESIGN.md §9.6)
+
+| 프로파일 | 환경당 VulnInstance / 간선 | 경로 위 후보 \|C\| (Ĝ / G\*) | M_sel, K_g | G-greedy 환경당 | O-greedy 환경당 | 환경당 전체(모든 방법 + 평가) |
+|---|---|---|---|---|---|---|
+| small-startup | 180 / 161 | 19 / 25 | 512, 20 | < 0.02 s | < 0.02 s | 0.8 s (O-exact 포함) |
+| mid-enterprise | 2,019 / 1,631 | 197 / 269 | 512, 20 | 1.7 s | 2.7 s | 8.8 s |
+| multi-account-large | 19,161 / 31,428 | 1,777 / 2,673 | 128, 10 | 123 s | 201 s | 388 s |
+
+설계 추정(§9.6)은 mid의 1방법 환경당 약 100초였습니다. 벡터화 전파와 후보 일괄 평가로 실측은 이보다 훨씬 작습니다. `multi-account-large` 3개 환경은 1,165초(최대 메모리 1.3 GB)였습니다. 설계의 N = 30은 같은 기기에서 약 3.2시간으로 추정되어 30분 실행 상한을 넘으므로 돌리지 않았습니다. 이 프로파일에서는 K = 50개 패치로 줄일 수 있는 위험 자체가 작습니다(O-greedy AURRC 0.005, 다른 방법 ≤ 0.001, 해시 `80dac0f6…`). 인스턴스가 약 19,000개라 예산 50은 0.3%에 불과하기 때문입니다.
+
+## v0.2에서 되는 것과 안 되는 것
+
+| 구분 | 되는 것 (v0.2) | 아직 안 되는 것 |
 |---|---|---|
-| 데이터 | KEV git 커밋·EPSS 일자 파일·cvelistV5 일일 zip을 매니페스트와 sha256으로 내려받고 검증 | 여러 t₀ 반복 매니페스트(현재 t₀ 1개), KEV 중간 커밋을 이용한 "추가 후 삭제" 개수 보고 |
-| 누수 방지 | `as_of` 접근자(t₀보다 늦은 스냅샷은 예외), 레코드 `dateUpdated`·ADP 날짜 검사, 누수 테스트 | — |
-| CVE 풀 | 층화 추출(L1 KEV / L2 이후 등재 / L3 나머지), 1회 추출 확률과 근사 포함 확률 기록, 결과 변수 yᵥ, KEV 삭제 규칙 (a), 민감도 조건 "CVSS 보유 CVE만"(`e1-small-cvss-only`), 층별 영향 유형 분포 보고 | 균등 추출 민감도 조건, 삭제 (a) 항목을 풀에서 뺀 민감도 조건, 정확한 포함 확률 |
-| 생성기 | `small-startup` 프로파일 1종, 규칙 R1~R8로 AND/OR 공격 그래프 도출(영향 유형 분류표 `impact-v0.1`, 2인 라벨링 전), 진리 모델 T-A(전용 난수 스트림) | `mid-enterprise`·`multi-account-large`, T-B/T-C/T-A-corr, 관측 노이즈(ρ)·규칙 불일치(η), f_on 제어(측정만 함) |
-| 우선순위 방법 | `B-random`, `B-cvss`, `B-epss`, `B-kev-cvss`, `B-combo`, 민감도 변형 `B-cvss-na-random`·`B-cvss-na-median` | **그래프 기반 방법 전부**(`G-*`), 오라클(`O-*`), `B-exposure`, `B-ssvc`, τ_e 보정 |
-| 평가 | 비트셋 몬테카를로(공통 난수), RR@k, AURRC와 그 몬테카를로 표준오차, k₅₀·k₉₀(Kaplan–Meier 중앙값), f_on 보고, CVSS 유무별 경로 위 비율 | NG@k, Δ_filter/Δ_order, PCR@k, P@k, WPR@k, ρ\*, 통계 검정·부트스트랩 CI |
-| 입력 | 합성 환경 | CycloneDX SBOM, Cartography 가져오기 |
-| 기타 | CLI `fetch`·`synth`·`run`·`report`, 실행 매니페스트(누수 검사 건수 포함), 비밀 패턴 검사와 린트(pre-commit, CI) | 사전 등록 태그, 랩 실험(RQ5), 확장성 실험(RQ4) |
-
-v0.1 결과는 **점수 기반 기준선끼리의 비교**일 뿐입니다. 이 프로젝트의 연구 질문(그래프 방법이 이득이 있는가)에 대한 답이 아닙니다. 진리 모델 계수는 임시 기본값이며 v0.2 사전 등록에서 고정합니다.
+| 데이터 | KEV git 커밋·EPSS 일자 파일·cvelistV5 일일 zip을 매니페스트와 sha256으로 내려받고 검증 | 여러 t₀ 반복(현재 t₀ 1개), KEV 중간 커밋을 이용한 "추가 후 삭제" 개수 보고 |
+| CVE 풀 | 층화 추출, 1회 추출 확률과 근사 포함 확률, yᵥ, 삭제 규칙 (a), 민감도 "CVSS 보유 CVE만", **균등 추출 민감도**(`e1-small-uniform`) | 삭제 (a) 항목을 뺀 풀, 정확한 포함 확률 |
+| 생성기 | 프로파일 3종(`small-startup`, `mid-enterprise`, `multi-account-large`), 규칙 R1~R8, 진리 모델 **T-A·T-B·T-C**, **관측 노이즈 ρ_miss·ρ_spur**, **규칙 불일치 η_hidden·η_false**(`rules/variants/`) | T-A-corr, ρ_stale(이전 에폭), f_on 제어(측정만 함), 다른 클라우드 의미론 |
+| 우선순위 방법 | 점수 기준선 5종 + 민감도 2종, **`B-exposure`, `G-reach`, `G-exposure-hop`, `G-privesc`, `G-centrality`, `G-mincut`, `G-greedy`, `G-greedy-noepss`, `G-factor` 8셀** | `B-ssvc`, τ_e·κ 보정(모든 결과가 "조정 없음") |
+| 오라클 | **`O-greedy`, `O-exact`**(k ≤ 3, 후보 ≤ 60) | k > 3 정확 최적 |
+| 평가 | RR@k, AURRC와 몬테카를로 표준오차, k₅₀·k₉₀, **NG@k(O-greedy·O-exact 기준), Δ_filter/Δ_order, PCR@k, P@k, WPR@k** | ΔEffort@k, NG@k의 부트스트랩 CI, RBO 순위 안정성 |
+| 통계 | **단측 Wilcoxon(여유 포함), HL과 하한, BCa CI, Cliff's δ, Holm, 요인 효과, ρ\*와 CI, §2.2 판정 규칙, 예비 검정력 N, ρ 스윕** | 시뮬레이션 기반 검정력 |
+| 사전 등록 | 초안([docs/prereg/](docs/prereg/)), 변경 기록, 확증 실험 파일, 태그 없이는 확증 실행 거부 | **서명 태그 `prereg-v1`**(소유자의 키와 검토가 필요), OSF 등록, **확증 실험 H1·H3·H4 실행** |
+| 사람 판정 | 영향 유형 라벨링 표본·양식·점수 도구(`label-sample`, `label-score`), [라벨링 안내](docs/labeling-guide.md), [노출 기록](docs/exposure-log.md) | **2인 독립 라벨링과 κ**(사람 작업, 미완). 그래서 분류표 오분류율은 미측정 |
+| 규모 | `multi-account-large` 시간 측정 표본 3개 환경 | 설계의 N = 30(30분 실행 상한을 넘음), 10⁶ 노드(RQ4) |
+| 입력·랩 | 합성 환경 | CycloneDX SBOM, Cartography 가져오기, 의도적 취약 랩(RQ5), 컨테이너 |
+| LLM | 해당 없음. 이 프로젝트에는 LLM 방법이 없습니다. **실제 모델 결과 없음** | — |
+| 기타 | CLI `fetch`·`synth`·`run`·`sweep`·`report`·`label-sample`·`label-score`, 실행 매니페스트, 비밀 패턴 검사와 린트 | 선행 연구 체계적 조사(§5) |
 
 ## 연구 질문
 
@@ -95,22 +147,22 @@ v0.1 결과는 **점수 기반 기준선끼리의 비교**일 뿐입니다. 이 
 ## 접근 방식
 
 1. **합성 환경 생성**: 시드로 결정되는 생성기가 네트워크, 워크로드, 소프트웨어 구성 요소, 신원, 권한, 중요 자산을 만듭니다. 구성 요소에는 **실제 공개 CVE와 그 CVSS/EPSS/KEV 값**을 붙입니다. 값은 기준 시점 t₀에 실제로 존재했던 데이터 스냅샷에서 읽습니다.
-2. **진리와 관측의 분리**: 생성기는 평가용 진리 그래프(G\*)와 방어자가 보는 관측 그래프(Ĝ)를 따로 만듭니다. 우선순위 방법은 Ĝ만 받습니다. 이 규칙은 정적 import 검사 테스트로 강제합니다. v0.1의 Ĝ는 아직 노이즈가 없습니다.
+2. **진리와 관측의 분리**: 진리 그래프 G\* = R\*(W\*)와 방어자 관측 그래프 Ĝ = R̂(Ŵ)를 따로 만듭니다. Ŵ는 구조 관계를 ρ_miss로 지우고 ρ_spur로 더한 인벤토리이고, R\*는 방어자 규칙 R̂에서 일부 간선을 막고(R_false) 숨은 규칙(R_hidden)을 더한 것입니다. 우선순위 방법은 Ĝ만 받습니다. 이 규칙은 정적 import 검사 테스트로 강제합니다.
 3. **우선순위 비교**: 각 방법이 패치할 CVE 인스턴스 순서를 정합니다.
-4. **평가**: 진리 그래프에서 몬테카를로 공격자 시뮬레이션으로 중요 자산 침해 위험이 얼마나 줄었는지 측정합니다.
+4. **평가**: 진리 그래프에서 몬테카를로 공격자 시뮬레이션(공통 난수)으로 중요 자산 침해 위험이 얼마나 줄었는지 측정합니다. 선택용(`select`)과 채점용(`eval`) 난수 세계는 분리합니다.
 
 ## 핵심 지표
 
-| 지표 | 의미 | v0.1 |
+| 지표 | 의미 | v0.2 |
 |---|---|---|
 | RR@k | 상위 k개 패치 후 합성 진리 그래프에서 중요 자산 침해 위험이 줄어든 비율 | ✔ |
 | AURRC | 예산 1~K 구간의 위험 감소 곡선 아래 면적 | ✔ |
 | k₅₀, k₉₀ | 위험을 50%/90% 줄이는 데 필요한 패치 수(K에서 우측 중도절단) | ✔ |
 | f_on | 경로 위 취약점 인스턴스 비율 | ✔ (측정) |
-| NG@k | 무작위(0)와 오라클(1) 사이의 정규화 이득 | v0.2 |
-| Δ_filter / Δ_order | 이득 중 "경로 밖 걸러내기"와 "경로 위 순서 바꾸기"의 몫 | v0.2 |
-| PCR@k, WPR@k | 끊긴 경로 쌍 비율, 낭비 패치 비율 | v0.2 |
-| ρ\* | 그래프 방법의 우위가 사라지는 인벤토리 누락률 | v0.4 |
+| NG@k | 무작위(0)와 오라클(1) 사이의 정규화 이득 | ✔ |
+| Δ_filter / Δ_order | 이득 중 "경로 밖 걸러내기"와 "경로 위 순서 바꾸기"의 몫 | ✔ |
+| PCR@k, P@k, WPR@k | 끊긴 경로 쌍 비율, 경로 위 정밀도, 낭비 패치 비율 | ✔ |
+| ρ\* | 그래프 방법의 우위가 사라지는 인벤토리 누락률 | ✔ (예비 스윕만) |
 
 정의와 수식은 [DESIGN.md §7](DESIGN.md#7-평가-지표-정의)에 있습니다.
 
@@ -121,16 +173,20 @@ src/asset_graph/
   model/       그래프 스키마, ObservedGraph / TrueGraph 분리
   ingest/      KEV·EPSS·CVE JSON 5 리더, 매니페스트·sha256 검증 다운로드
   signals/     as_of 스냅샷 접근자, 관측 신호, 누수 검사
-  attack/      CVE 영향 유형 분류표 v0, 규칙 엔진(R1~R8)
-  synth/       CVE 풀 층화 추출, 결과 변수, 생성기, 진리 모델 T-A
-  sim/         비트셋 몬테카를로 전파
-  prioritize/  점수 기반 기준선 (Ĝ만 사용)
-  eval/        지표, 실험 실행기, 보고서
+  attack/      CVE 영향 유형 분류표, 규칙 엔진(R1~R8)
+  synth/       CVE 풀, 결과 변수, 생성기(단일·다계정), 진리 모델, 관측 노이즈·규칙 불일치
+  propagate.py 범용 비트셋 전파 엔진(벡터화), 탐욕 선택
+  sim/         평가 측 몬테카를로 (propagate 재수출)
+  prioritize/  점수 기준선과 그래프 방법 (Ĝ만 사용)
+  oracle/      O-greedy, O-exact (G*만 사용)
+  eval/        지표, 실행기, ρ 스윕, 통계·판정 규칙, 보고서
+  labeling.py  영향 유형 라벨링 도구
   cli.py
-rules/ profiles/ experiments/   규칙 메타데이터, 생성기 프로파일, 실험 정의
+rules/ profiles/ experiments/   규칙과 변형, 생성기 프로파일 3종, 실험 정의
+docs/                           사전 등록 초안, 노출 기록, 라벨링 안내
 data/manifest.yaml              실데이터 스냅샷 목록(파일은 커밋하지 않음)
 examples/fixture/               합성 fixture (scripts/make_fixture.py로 재생성)
-tests/                          누수·정보 흐름·결정론 테스트 포함
+tests/                          누수·정보 흐름·결정론·전수 탐색 대조 테스트 포함
 ```
 
 ## 개발
@@ -141,18 +197,19 @@ uv run python scripts/make_fixture.py        # fixture 재생성 (결정론적)
 uvx pre-commit install                       # 선택: 계정 ID·키 형식 문자열 차단 훅
 ```
 
-CI(`.github/workflows/ci.yml`)는 Python 3.12/3.13/3.14에서 잠금 설치, 린트, 비밀 패턴 검사, 테스트, 샘플 2회 실행 해시 비교를 합니다. 비밀값을 쓰는 job은 없습니다. `uv run pytest`도 CI와 같은 `ruff check .`를 실행하고(`tests/test_lint.py`), pre-commit 훅에도 같은 린트가 있습니다.
+CI(`.github/workflows/ci.yml`)는 Python 3.12/3.13/3.14에서 잠금 설치, 린트, 비밀 패턴 검사, 테스트, 샘플 2회 실행 해시 비교를 합니다. 비밀값을 쓰는 job이나 실데이터·무거운 job은 없습니다. `uv run pytest`도 CI와 같은 `ruff check .`를 실행합니다(`tests/test_lint.py`).
 
-CI 상태: 커밋 `060b24f`부터 `4f02934`까지는 린트 오류 1건 때문에 GitHub Actions의 세 job이 모두 테스트 전에 실패했습니다. 커밋 `fb65b29`에서 고쳤습니다. 이 수정을 포함한 커밋 `2a89065`의 GitHub Actions CI는 Python 3.12/3.13/3.14 세 job 모두 성공했습니다. Linux(ubuntu-latest)의 샘플 결과 해시가 macOS arm64의 값(`e9585a99…`)과 같은지는 CI 로그를 확인하지 못해 미확인입니다. CI는 같은 플랫폼 안에서 두 번 실행한 결과가 같은지만 검사합니다.
+CI 상태: 커밋 `2a89065`의 GitHub Actions CI는 세 job 모두 성공했습니다. v0.2 커밋의 원격 CI는 push 뒤에 확인합니다(미확인). Linux의 샘플 결과 해시가 macOS arm64 값과 같은지는 확인하지 못했습니다. CI는 같은 플랫폼 안에서 두 번 실행한 결과가 같은지만 검사합니다.
 
 ## 로드맵 요약
 
 | 버전 | 내용 |
 |---|---|
-| **v0.1 (현재)** | 스키마, 시점 스냅샷 fetch와 누수 검사, 소형 생성기, 점수 기반 기준선, 평가기 |
-| v0.2 | 그래프 기반 방법, 오라클, 진리 모델 T-B/T-C, 관측 노이즈, 계산량 실측, 사전 등록 |
-| v0.3 | 전체 생성기, RQ1·RQ2 확증 실험 |
-| v0.4 | 관측 노이즈(RQ3), CycloneDX·Cartography 입력, 설정 조치 |
+| v0.1 | 스키마, 시점 스냅샷 fetch와 누수 검사, 소형 생성기, 점수 기반 기준선, 평가기 |
+| **v0.2 (현재)** | 그래프 방법, 오라클, T-B/T-C, 관측 노이즈·규칙 불일치, 프로파일 3종, 통계·판정 규칙, 계산량 실측, 예비 실험, 사전 등록 초안 |
+| 사전 등록 | 소유자 검토와 서명 태그 `prereg-v1`, 그 뒤 확증 실험 |
+| v0.3 | T-A-corr, f_on 제어, RQ1·RQ2 확증 |
+| v0.4 | ρ_stale, RQ3, CycloneDX·Cartography 입력, 설정 조치 |
 | v0.5 | 의도적 취약 랩으로 준-외적 타당성(RQ5) |
 | v0.6~0.9 | 확장성(RQ4), 안정화 |
 | v1.0 | 벤치마크 동결과 기술 보고서 |
