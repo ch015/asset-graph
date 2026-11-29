@@ -25,12 +25,14 @@ environments only and are not risk estimates for any real organization.
 
 run: sample-fixture  profile=small-startup  truth=T-A  t0=2025-04-01  delta=180d
 environments: 20 used / 20 generated (excluded: 0)  K=50  M_eval=1000
+mean f_on=...  share_L1=...  share_L2=...  cvss_missing=...  instances/env=...
+on-path rate: CVSS present .../..., CVSS missing .../...; on-path instances with CVSS ...
 ...
-method      aurrc_mean  aurrc_sd  rr@5_mean  rr@10_mean  rr@20_mean  ...
-B-random    ...
+method            aurrc_mean  aurrc_sd  rr@5_mean  rr@10_mean  rr@20_mean  ...
+B-random          ...
 ```
 
-같은 커밋에서 다시 실행하면 `results.json`의 sha256(`results_sha256`)이 같습니다. CI가 이 점을 검사합니다.
+같은 커밋에서 다시 실행하면 `results.json`의 sha256(`results_sha256`)이 같습니다. CI 워크플로에 이 검사가 들어 있습니다(원격 실행 상태는 [개발](#개발) 절 참고).
 
 ## 실데이터로 실행 (네트워크 필요)
 
@@ -43,19 +45,31 @@ uv run asset-graph run experiments/e1-small.yaml          # 환경 200개
 
 - `fetch`는 [data/manifest.yaml](data/manifest.yaml)에 적힌 4개 파일을 `data/raw/`에 내려받고 sha256을 확인합니다. KEV는 git 커밋 2개, EPSS는 2025-03-31 파일, CVE는 cvelistV5 2025-04-01 릴리스입니다. 체크섬이 다르면 실패합니다. 내려받은 데이터는 커밋하지 않습니다(`.gitignore`).
 - 네트워크가 필요한 단계는 `fetch` 하나뿐입니다. 테스트는 `fetch`를 호출하지 않습니다.
-- CVE 레코드 요약은 처음 한 번 `data/cache/`에 저장됩니다. 측정값(Apple Silicon 노트북 1대, Python 3.12): 첫 실행 약 23초(CVE 레코드 약 28.8만 건 파싱, 최대 메모리 약 0.58 GB), 캐시 사용 시 약 7초.
+- CVE 레코드 요약은 처음 한 번 `data/cache/`에 저장됩니다. 측정값(Apple Silicon 노트북 1대, Python 3.12, 커밋 `df07787`): 첫 실행 약 30초(CVE 레코드 약 28.8만 건 파싱, 최대 메모리 약 0.58 GB), 캐시 사용 시 약 13초. 캐시를 쓴 실행과 처음부터 파싱한 실행의 결과 해시가 같았습니다.
+- 민감도 조건 "CVSS 점수가 있는 CVE만 풀에 넣기"는 `uv run asset-graph run experiments/e1-small-cvss-only.yaml`로 돌립니다.
 
-**v0.1 실측 결과** (e1-small, 커밋 `060b24f` 코드, 환경 200개, M_eval = 2000, 제외된 환경 0개). 두 번 실행한 `results.json`이 바이트 단위로 같았습니다(`results_sha256` `709229cb…`).
+### v0.1 실측 결과와 읽는 법
 
-| 방법 | AURRC 평균 (표준편차) | RR@10 평균 | k₅₀ KM 중앙값 (중도절단/200) |
-|---|---|---|---|
-| B-random | 0.062 (0.099) | 0.021 | >50 (185) |
-| B-cvss | 0.388 (0.219) | 0.277 | 27 (73) |
-| B-epss | 0.165 (0.194) | 0.105 | >50 (154) |
-| B-kev-cvss | 0.383 (0.214) | 0.238 | 27 (73) |
-| B-combo | 0.273 (0.206) | 0.143 | 44 (86) |
+커밋 `df07787` 코드, 환경 200개, M_eval = 2000, 제외된 환경 0개. e1-small을 두 번 실행한 `results.json`이 바이트 단위로 같았습니다(`results_sha256` `80c9204a…`, CVSS 보유 조건은 `597ae164…`). 괄호 안은 환경 간 표준편차입니다. 환경당 몬테카를로 표준오차(AURRC)는 0.002~0.009로 환경 간 편차보다 훨씬 작습니다.
 
-이 숫자는 **임시 계수의 진리 모델 T-A와 `small-startup` 합성 환경 하나**에서 나온 값입니다. 진리 모델이 CVSS 기반 영향 유형에 크게 기대므로 CVSS 계열이 유리하게 나오는 것은 모델 구성의 영향일 수 있습니다. 통계 검정·신뢰구간은 아직 없습니다(v0.2). 실제 조직의 위험이나 실제 방법 우열로 읽지 마세요.
+| 방법 | AURRC, 전체 풀 | RR@10, 전체 풀 | k₅₀ KM 중앙값 (중도절단/200), 전체 풀 | AURRC, CVSS 보유 풀 |
+|---|---|---|---|---|
+| B-random | 0.062 (0.095) | 0.021 | >50 (183) | 0.028 (0.045) |
+| B-cvss | 0.410 (0.190) | 0.243 | 26 (49) | 0.154 (0.137) |
+| B-epss | 0.153 (0.157) | 0.089 | >50 (164) | 0.090 (0.102) |
+| B-kev-cvss | 0.410 (0.186) | 0.227 | 26 (49) | 0.155 (0.130) |
+| B-combo | 0.282 (0.177) | 0.140 | 42 (74) | 0.145 (0.126) |
+| B-cvss-na-random (민감도) | 0.218 (0.167) | 0.103 | >50 (131) | 0.154 (0.137) |
+| B-cvss-na-median (민감도) | 0.387 (0.198) | 0.243 | 28 (85) | 0.154 (0.137) |
+
+**이 표를 "CVSS가 EPSS보다 낫다"로 읽으면 안 됩니다.** 독립 검토(M-03)가 지적한 구성 효과가 결과를 크게 좌우합니다.
+
+- CVSS가 없는 CVE는 영향 유형을 정할 수 없어 대부분 공격 간선이 없는 `other`가 됩니다. 그래서 CVSS 결측과 "경로 밖"이 거의 같은 집합입니다. 전체 풀에서 경로 위 비율은 CVSS 있음 32.5%(4,440/13,665), CVSS 없음 0.7%(155/22,245)이고, 경로 위 인스턴스의 96.6%가 CVSS를 가집니다.
+- 그 결과 `B-cvss`의 "결측은 맨 뒤" 규칙은 경로 밖 인스턴스를 걸러내는 필터처럼 작동합니다. 결측을 무작위 위치에 넣으면(`B-cvss-na-random`) AURRC가 0.410에서 0.218로 떨어집니다.
+- CVSS가 있는 CVE만 쓰면 B-cvss와 B-epss의 AURRC 차이가 0.257에서 0.064로 줄고, B-combo(0.145)가 B-cvss(0.154)에 가까워집니다. 이 조건에서는 결측이 없으므로 두 민감도 변형이 B-cvss와 같습니다.
+- 진리 모델 T-A의 계수는 임시값이고 영향 유형(CVSS 벡터에서 유도)에 기대므로, CVSS 계열이 유리한 구조가 남아 있습니다. 프로파일은 하나뿐이고 통계 검정·부트스트랩 신뢰구간은 아직 없습니다(v0.2).
+
+실제 조직의 위험이나 실제 방법 우열로 읽지 마세요. v0.1 결과의 용도는 평가기와 데이터 파이프라인이 끝까지 결정론적으로 돈다는 것을 보이는 데 있습니다.
 
 ## v0.1에서 되는 것과 안 되는 것
 
@@ -63,12 +77,12 @@ uv run asset-graph run experiments/e1-small.yaml          # 환경 200개
 |---|---|---|
 | 데이터 | KEV git 커밋·EPSS 일자 파일·cvelistV5 일일 zip을 매니페스트와 sha256으로 내려받고 검증 | 여러 t₀ 반복 매니페스트(현재 t₀ 1개), KEV 중간 커밋을 이용한 "추가 후 삭제" 개수 보고 |
 | 누수 방지 | `as_of` 접근자(t₀보다 늦은 스냅샷은 예외), 레코드 `dateUpdated`·ADP 날짜 검사, 누수 테스트 | — |
-| CVE 풀 | 층화 추출(L1 KEV / L2 이후 등재 / L3 나머지), 포함 확률 기록, 결과 변수 yᵥ, KEV 삭제 규칙 (a) | 균등 추출 민감도 조건 자동 실행 |
-| 생성기 | `small-startup` 프로파일 1종, 규칙 R1~R8로 AND/OR 공격 그래프 도출, 진리 모델 T-A | `mid-enterprise`·`multi-account-large`, T-B/T-C/T-A-corr, 관측 노이즈(ρ)·규칙 불일치(η), f_on 제어(측정만 함) |
-| 우선순위 방법 | `B-random`, `B-cvss`, `B-epss`, `B-kev-cvss`, `B-combo` | **그래프 기반 방법 전부**(`G-*`), 오라클(`O-*`), `B-exposure`, `B-ssvc`, τ_e 보정 |
-| 평가 | 비트셋 몬테카를로(공통 난수), RR@k, AURRC, k₅₀·k₉₀(Kaplan–Meier 중앙값), f_on 보고 | NG@k, Δ_filter/Δ_order, PCR@k, P@k, WPR@k, ρ\*, 통계 검정·부트스트랩 CI |
+| CVE 풀 | 층화 추출(L1 KEV / L2 이후 등재 / L3 나머지), 1회 추출 확률과 근사 포함 확률 기록, 결과 변수 yᵥ, KEV 삭제 규칙 (a), 민감도 조건 "CVSS 보유 CVE만"(`e1-small-cvss-only`), 층별 영향 유형 분포 보고 | 균등 추출 민감도 조건, 삭제 (a) 항목을 풀에서 뺀 민감도 조건, 정확한 포함 확률 |
+| 생성기 | `small-startup` 프로파일 1종, 규칙 R1~R8로 AND/OR 공격 그래프 도출(영향 유형 분류표 `impact-v0.1`, 2인 라벨링 전), 진리 모델 T-A(전용 난수 스트림) | `mid-enterprise`·`multi-account-large`, T-B/T-C/T-A-corr, 관측 노이즈(ρ)·규칙 불일치(η), f_on 제어(측정만 함) |
+| 우선순위 방법 | `B-random`, `B-cvss`, `B-epss`, `B-kev-cvss`, `B-combo`, 민감도 변형 `B-cvss-na-random`·`B-cvss-na-median` | **그래프 기반 방법 전부**(`G-*`), 오라클(`O-*`), `B-exposure`, `B-ssvc`, τ_e 보정 |
+| 평가 | 비트셋 몬테카를로(공통 난수), RR@k, AURRC와 그 몬테카를로 표준오차, k₅₀·k₉₀(Kaplan–Meier 중앙값), f_on 보고, CVSS 유무별 경로 위 비율 | NG@k, Δ_filter/Δ_order, PCR@k, P@k, WPR@k, ρ\*, 통계 검정·부트스트랩 CI |
 | 입력 | 합성 환경 | CycloneDX SBOM, Cartography 가져오기 |
-| 기타 | CLI `fetch`·`synth`·`run`·`report`, 실행 매니페스트, 비밀 패턴 검사(pre-commit, CI) | 사전 등록 태그, 랩 실험(RQ5), 확장성 실험(RQ4) |
+| 기타 | CLI `fetch`·`synth`·`run`·`report`, 실행 매니페스트(누수 검사 건수 포함), 비밀 패턴 검사와 린트(pre-commit, CI) | 사전 등록 태그, 랩 실험(RQ5), 확장성 실험(RQ4) |
 
 v0.1 결과는 **점수 기반 기준선끼리의 비교**일 뿐입니다. 이 프로젝트의 연구 질문(그래프 방법이 이득이 있는가)에 대한 답이 아닙니다. 진리 모델 계수는 임시 기본값이며 v0.2 사전 등록에서 고정합니다.
 
@@ -127,7 +141,9 @@ uv run python scripts/make_fixture.py        # fixture 재생성 (결정론적)
 uvx pre-commit install                       # 선택: 계정 ID·키 형식 문자열 차단 훅
 ```
 
-CI(`.github/workflows/ci.yml`)는 Python 3.12/3.13/3.14에서 잠금 설치, 린트, 비밀 패턴 검사, 테스트, 샘플 2회 실행 해시 비교를 합니다. 비밀값을 쓰는 job은 없습니다.
+CI(`.github/workflows/ci.yml`)는 Python 3.12/3.13/3.14에서 잠금 설치, 린트, 비밀 패턴 검사, 테스트, 샘플 2회 실행 해시 비교를 합니다. 비밀값을 쓰는 job은 없습니다. `uv run pytest`도 CI와 같은 `ruff check .`를 실행하고(`tests/test_lint.py`), pre-commit 훅에도 같은 린트가 있습니다.
+
+CI 상태: 커밋 `060b24f`부터 `4f02934`까지는 린트 오류 1건 때문에 GitHub Actions의 세 job이 모두 테스트 전에 실패했습니다. 커밋 `fb65b29`에서 고쳤고, CI의 린트 단계를 로컬에서 그대로 실행해 통과를 확인했습니다. 수정 뒤의 원격 CI 실행 결과는 push 후 확인합니다.
 
 ## 로드맵 요약
 
