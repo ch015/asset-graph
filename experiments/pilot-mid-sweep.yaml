@@ -1,0 +1,24 @@
+# v0.2 pilot of E3/H4 (DESIGN.md §7.5): rho_miss grid 0..0.9 at eta = 0.1, other noise 0,
+# mid-enterprise, T-A, pilot seeds 2000-2029. Run with `asset-graph sweep`. NOT confirmatory.
+name: pilot-mid-sweep
+data:
+  manifest: ../data/manifest.yaml
+  data_dir: ../data/raw
+  cache_dir: ../data/cache
+t0: "2025-04-01T00:00:00Z"
+delta_days: 180
+profile: ../profiles/mid-enterprise.yaml
+rules: ../rules/attack-rules-v0.yaml
+variants: ../rules/variants/variants-v0.yaml
+noise: {eta_hidden: 0.1, eta_false: 0.1}
+truth_model: T-A
+seeds: [2000, 30]
+methods: [G-greedy, B-combo]
+method_params:
+  G-greedy: {m_sel: 512, k_greedy: 20}
+sweep: {param: rho_miss, values: [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9],
+        a: G-greedy, b: B-combo, n_boot: 2000}
+stats: {label: pilot}
+budget_K: 50
+mc: {M_eval: 2000}
+alphas: [0.5, 0.9]

@@ -1,0 +1,31 @@
+# small-startup, reference noise, truth model T-C (S1 sanity check B-combo vs B-cvss, §2.3).
+# Real point-in-time snapshots; needs `uv run asset-graph fetch --manifest data/manifest.yaml`.
+# Exploratory: small-startup cells are not part of the confirmatory family (DESIGN.md §2.1).
+name: e1-small-tc
+data:
+  manifest: ../data/manifest.yaml
+  data_dir: ../data/raw
+  cache_dir: ../data/cache
+t0: "2025-04-01T00:00:00Z"
+delta_days: 180
+profile: ../profiles/small-startup.yaml
+rules: ../rules/attack-rules-v0.yaml
+variants: ../rules/variants/variants-v0.yaml
+noise: {rho_miss: 0.2, eta_hidden: 0.1, eta_false: 0.1}
+truth_model: T-C
+seeds: [0, 200]         # evaluation seeds 0-199 (DESIGN.md §12.2)
+methods: [B-random, B-cvss, B-epss, B-kev-cvss, B-combo, B-cvss-na-random, B-cvss-na-median,
+          B-exposure, G-reach, G-exposure-hop, G-privesc, G-centrality, G-mincut,
+          G-greedy, G-greedy-noepss,
+          G-factor-000, G-factor-001, G-factor-010, G-factor-011,
+          G-factor-100, G-factor-101, G-factor-110, G-factor-111]
+method_params:
+  G-greedy: {m_sel: 512, k_greedy: 20}          # DESIGN.md §9.6 table, untuned kappa = 1
+  G-greedy-noepss: {m_sel: 512, k_greedy: 20}
+oracles:
+  O-greedy: {m_sel: 512, k_greedy: 20}
+  O-exact: {m_sel: 512, k_max: 3, max_candidates: 60, max_attack_edges: 200}
+stats: {label: exploratory, h1: {a: G-greedy, b: B-combo, k: 10, margin: 0.10}}
+budget_K: 50
+mc: {M_eval: 2000}
+alphas: [0.5, 0.9]
