@@ -44,6 +44,7 @@ class World:
     component_cves: dict[str, list[str]]
     instances: list[tuple[str, str, str, str]]  # (instance_id, cve, component, workload)
     entry_weights: dict[str, float]
+    forced_internet_facing: bool = False  # no workload drew exposure; the first public one was set
 
     def structural_counts(self) -> dict[str, int]:
         used = {c for w in self.workloads for c in w.components}
@@ -81,7 +82,8 @@ def generate(profile: dict, pool: Pool, rng: np.random.Generator) -> World:
             exposed = bool(s.get("internet", False)) and rng.random() < profile["p_internet_facing"]
             workloads.append(Workload(f"wl-{n:03d}", s["name"], exposed, None, [], []))
             n += 1
-    if not any(w.internet_facing for w in workloads):
+    forced = not any(w.internet_facing for w in workloads)
+    if forced:
         # keep at least one internet entry so the internet entry point is meaningful
         first_public = next(w for w in workloads if any(
             s.get("internet") and s["name"] == w.subnet for s in profile["subnets"]))
@@ -167,4 +169,5 @@ def generate(profile: dict, pool: Pool, rng: np.random.Generator) -> World:
         component_cves=component_cves,
         instances=instances,
         entry_weights=entry_weights,
+        forced_internet_facing=forced,
     )

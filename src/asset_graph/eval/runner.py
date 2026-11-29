@@ -26,7 +26,7 @@ import yaml
 import asset_graph
 from asset_graph.attack.impact import IMPACT_RULES_VERSION
 from asset_graph.attack.rules import load_rules
-from asset_graph.eval.metrics import aurrc, k_alpha, km_median, rr_curve
+from asset_graph.eval.metrics import aurrc, k_alpha, km_median, rr_curve_detail
 from asset_graph.ingest.manifest import parse_time, sha256_file
 from asset_graph.prioritize.baselines import METHODS, NEEDS_RNG
 from asset_graph.seeds import stream
@@ -76,6 +76,7 @@ class Prepared:
     profile: dict
     rules: dict
     signals: dict
+    leakage: dict
     outcomes: Outcomes
     pool: Pool
 
@@ -85,13 +86,14 @@ def prepare(exp: Experiment) -> Prepared:
     cache = exp.rel(data["cache_dir"]) if data.get("cache_dir") else None
     store = SnapshotStore(exp.rel(data["manifest"]), exp.rel(data["data_dir"]), cache)
     t0 = parse_time(exp.cfg["t0"])
-    signals = build(store, t0)
+    leak_stats: dict = {}
+    signals = build(store, t0, stats=leak_stats)
     outs = outcomes(store, t0, int(exp.cfg["delta_days"]))
     profile = yaml.safe_load(exp.rel(exp.cfg["profile"]).read_text(encoding="utf-8"))
     rules = load_rules(exp.rel(exp.cfg["rules"]))
     pool = build_pool(signals, outs, profile["pool"]["l1_share"], profile["pool"]["l2_share"],
                       t0.year, require_cvss=bool(exp.cfg.get("pool", {}).get("require_cvss")))
-    return Prepared(exp, store, profile, rules, signals, outs, pool)
+    return Prepared(exp, store, profile, rules, signals, leak_stats, outs, pool)
 
 
 def environment(prep: Prepared, seed: int) -> Environment:
@@ -119,11 +121,14 @@ def evaluate_env(prep: Prepared, env: Environment) -> dict:
     for name in cfg["methods"]:
         rng = stream(env.seed, NEEDS_RNG[name]) if name in NEEDS_RNG else None
         ranking = METHODS[name](env.observed, rng)  # observed view only
-        curve = rr_curve(prop, ranking, k_max, r0, set(env.on_path))
+        det = rr_curve_detail(prop, ranking, k_max, set(env.on_path))
+        curve = det["curve"]
         top = ranking[:k_max]
         rec["methods"][name] = {
             "rr_curve": [_r(x) for x in curve],
+            "rr_se": {str(k): _r(det["se"][k - 1]) for k in REPORT_K if k <= k_max},
             "aurrc": _r(aurrc(curve)),
+            "aurrc_se": _r(det["aurrc_se"]),
             "k_alpha": {str(a): k_alpha(curve, a) for a in alphas},
             "on_path_in_top_k": {str(k): sum(i in env.on_path for i in top[:k]) for k in REPORT_K},
         }
@@ -139,7 +144,10 @@ def summarize(results: dict) -> list[dict]:
         a = np.array([e["methods"][m]["aurrc"] for e in envs])
         row = {"method": m, "n_envs": len(envs),
                "aurrc_mean": _r(float(a.mean())) if len(a) else None,
-               "aurrc_sd": _r(float(a.std(ddof=1))) if len(a) > 1 else None}
+               "aurrc_sd": _r(float(a.std(ddof=1))) if len(a) > 1 else None,
+               # mean per-environment Monte Carlo SE; compare with aurrc_sd (between envs)
+               "aurrc_mc_se_mean": _r(float(np.mean([e["methods"][m]["aurrc_se"] for e in envs])))
+               if envs else None}
         for k in REPORT_K:
             if k <= k_max:
                 v = [e["methods"][m]["rr_curve"][k - 1] for e in envs]
@@ -157,7 +165,8 @@ def _git_commit(cwd: Path) -> dict:
     try:
         sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=cwd, capture_output=True,
                              text=True, check=True).stdout.strip()
-        dirty = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=cwd,
+        # untracked files count (review m-08): a new module changes the run too
+        dirty = subprocess.run(["git", "status", "--porcelain"], cwd=cwd,
                                capture_output=True, text=True, check=True).stdout.strip() != ""
         return {"commit": sha, "dirty": dirty}
     except (OSError, subprocess.CalledProcessError):
@@ -198,7 +207,7 @@ def run(exp_path: Path, out_root: Path = Path("runs"), log=print) -> Path:
         "asset_graph_version": asset_graph.__version__,
         "config": cfg,
         "pool": {"sizes": prep.pool.sizes(),
-                 "draw_prob": {k: _r(v) for k, v in sorted(prep.pool.draw_prob.items())},
+                 "per_draw_prob": {k: _r(v) for k, v in sorted(prep.pool.per_draw_prob.items())},
                  "positives_total": len(prep.outcomes.positives),
                  "positives_in_pool": len(prep.pool.strata.get("L2", [])),
                  "kev_deleted_total": len(prep.outcomes.deleted),
@@ -230,7 +239,8 @@ def run(exp_path: Path, out_root: Path = Path("runs"), log=print) -> Path:
              "url": e.url, "source": e.source}
             for e in sorted(prep.store.used.values(), key=lambda e: e.id)
         ],
-        "leakage_checks": "passed",
+        # reaching this point means no LeakageError was raised (review m-08)
+        "leakage_checks": {"status": "passed", **prep.leakage},
         "outcome_snapshots": {"kev_t0": prep.outcomes.kev_t0_snapshot,
                               "kev_t1": prep.outcomes.kev_t1_snapshot},
         "results_sha256": results_sha,

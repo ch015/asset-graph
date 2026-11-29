@@ -3,7 +3,8 @@
 Strata: L1 = in KEV(t0); L2 = y_v = 1; L3 = the rest, split by CVSS
 severity x CVE age at t0. Each draw picks L1 with probability `l1_share`,
 L2 with `l2_share`, otherwise L3 proportionally to stratum size (equal to a
-uniform draw over L3). Per-draw inclusion probabilities are recorded.
+uniform draw over L3). Per-draw probabilities are recorded as `per_draw_prob`;
+they are not inclusion probabilities (see `approx_inclusion`).
 """
 
 from __future__ import annotations
@@ -44,12 +45,26 @@ class Pool:
     stratum_of: dict[str, str]
     l1_share: float
     l2_share: float
-    draw_prob: dict[str, float] = field(default_factory=dict)  # stratum -> per-draw prob
+    per_draw_prob: dict[str, float] = field(default_factory=dict)  # stratum -> per-CVE, one draw
     impact_of: dict[str, str] = field(default_factory=dict)  # CVE -> impact type
     require_cvss: bool = False  # "CVSS present only" condition (DESIGN.md §6.3)
 
     def sizes(self) -> dict[str, int]:
         return {k: len(v) for k, v in sorted(self.strata.items())}
+
+    def approx_inclusion(self, n_draws: int) -> dict[str, float]:
+        """Approximate probability that one CVE of L1/L2/L3 is in an environment.
+
+        1 - (1 - p)^n with p the per-draw probability (review m-07). Draws are
+        without replacement and an exhausted group's share is renormalized, so
+        this is an approximation; it is not an exact inclusion probability.
+        """
+        out = {}
+        for g in ("L1", "L2", "L3"):
+            ks = [k for k in self.strata if k[:2] == g]
+            p = self.per_draw_prob[ks[0]] if ks else 0.0
+            out[g] = 1.0 - (1.0 - p) ** n_draws
+        return out
 
     def impact_by_stratum(self) -> dict[str, dict[str, int]]:
         """Impact-type counts for L1 (KEV), L2 (later KEV) and L3 (rest), review M-04."""
@@ -86,11 +101,11 @@ def build_pool(signals: dict[str, Signal], out: Outcomes, l1_share: float, l2_sh
     rest = 1.0 - l1 - l2
     for k, v in strata.items():
         if k == "L1":
-            pool.draw_prob[k] = l1 / len(v)
+            pool.per_draw_prob[k] = l1 / len(v)
         elif k == "L2":
-            pool.draw_prob[k] = l2 / len(v)
+            pool.per_draw_prob[k] = l2 / len(v)
         else:
-            pool.draw_prob[k] = rest / n_l3 if n_l3 else 0.0
+            pool.per_draw_prob[k] = rest / n_l3 if n_l3 else 0.0
     return pool
 
 

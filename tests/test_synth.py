@@ -34,8 +34,8 @@ def test_pool_strata_and_eligibility(store):
     assert len(pool.strata["L1"]) == 30
     assert len(pool.strata["L2"]) == 18  # the 5 post-t0 positives are not eligible
     assert set(pool.strata["L2"]) <= out.positives
-    assert abs(pool.draw_prob["L1"] * 30 - 0.03) < 1e-12
-    l3_total = sum(len(v) * pool.draw_prob[k] for k, v in pool.strata.items() if k.startswith("L3"))
+    assert abs(pool.per_draw_prob["L1"] * 30 - 0.03) < 1e-12
+    l3_total = sum(len(v) * pool.per_draw_prob[k] for k, v in pool.strata.items() if k.startswith("L3"))
     assert abs(l3_total - 0.95) < 1e-9
     draws = sample_cves(pool, 300, np.random.default_rng(1))
     assert len(set(draws)) == 300

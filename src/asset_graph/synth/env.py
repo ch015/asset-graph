@@ -75,6 +75,15 @@ def make_environment(profile: dict, rules: dict, signals: dict[str, Signal], out
         "on_path_rate": _on_path_rate(world, signals, on_path),
         "impact_counts": _impact_counts(world, signals),
         "f_on": len(on_path) / n_inst if n_inst else 0.0,
+        # review m-11: p_internet_facing is not the realized exposure when this is True
+        "forced_internet_facing": world.forced_internet_facing,
+        "internet_facing_workloads": sum(w.internet_facing for w in world.workloads),
+        # review m-07: realized strata and approximate inclusion probabilities
+        "pool_draws": sum(len(v) for v in world.component_cves.values()),
+        "cves_by_stratum": {g: sum(pool.stratum_of[c][:2] == g for c in used)
+                            for g in ("L1", "L2", "L3")},
+        "approx_inclusion_prob": pool.approx_inclusion(
+            sum(len(v) for v in world.component_cves.values())),
     }
     return Environment(seed, world, true, observed, on_path, meta)
 

@@ -67,6 +67,8 @@ def load_epss(path: Path, file_date: date) -> EpssSnapshot:
         body = lines[1:]
         model_version = meta.get("model_version", "")
         sd = meta.get("score_date", "")
+        if not sd:
+            raise ValueError(f"{path}: header comment has no score_date: {lines[0][:80]!r}")
         score_date = datetime.fromisoformat(sd.replace("Z", "+00:00")).astimezone(UTC)
         gen = _GEN_BY_TAG.get(model_version)
         if gen is not None and gen != expected_gen:

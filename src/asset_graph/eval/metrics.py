@@ -4,29 +4,64 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+import numpy as np
+
 from asset_graph.sim.bitset import Propagator
+
+
+def rr_curve_detail(prop: Propagator, ranking: Sequence[str], k_max: int,
+                    on_path: set[str]) -> dict:
+    """RR@k for k = 1..k_max with Monte Carlo standard errors (review m-08).
+
+    Off-path instances (not in V_crit of G*_det) cannot change any world's
+    outcome, so they are skipped without re-propagating.
+
+    All k share the eval worlds (CRN). With per-world risks r0_m and rk_m,
+    RR@k = mean(r0 - rk) / mean(r0) is a ratio estimator; its delta-method SE is
+    sd(d_m - RR@k * r0_m) / (sqrt(M) * mean(r0)) with d_m = r0_m - rk_m. The
+    same formula with d_m averaged over k gives the SE of AURRC.
+    """
+    r0_vec = prop.per_world_risk(prop.facts())
+    r0 = float(r0_vec.mean())
+    if r0 <= 0:
+        raise ValueError("R(G*) must be positive")
+    m = len(r0_vec)
+    patched: set[str] = set()
+    rk_vec = r0_vec
+    curve: list[float] = []
+    se: list[float] = []
+    d_sum = np.zeros(m)
+
+    def _se(d: np.ndarray, ratio: float) -> float:
+        return float(np.std(d - ratio * r0_vec, ddof=1) / (np.sqrt(m) * r0)) if m > 1 else 0.0
+
+    k_done = 0
+    for inst in ranking[:k_max]:
+        patched.add(inst)
+        if inst in on_path:
+            rk_vec = prop.per_world_risk(prop.facts(patched))
+        d = r0_vec - rk_vec
+        rr = (r0 - float(rk_vec.mean())) / r0
+        curve.append(rr)
+        se.append(_se(d, rr))
+        d_sum += d
+        k_done += 1
+    while len(curve) < k_max:  # fewer instances than K: the curve stays flat
+        d = r0_vec - rk_vec
+        curve.append(curve[-1] if curve else 0.0)
+        se.append(se[-1] if se else 0.0)
+        d_sum += d
+    a = float(sum(curve) / len(curve)) if curve else 0.0
+    aurrc_se = _se(d_sum / k_max, a) if k_max else 0.0
+    return {"curve": curve, "se": se, "aurrc_se": aurrc_se}
 
 
 def rr_curve(prop: Propagator, ranking: Sequence[str], k_max: int, r0: float,
              on_path: set[str]) -> list[float]:
-    """RR@k for k = 1..k_max on the eval worlds.
-
-    Off-path instances (not in V_crit of G*_det) cannot change any world's
-    outcome, so they are skipped without re-propagating.
-    """
+    """RR@k for k = 1..k_max on the eval worlds (see rr_curve_detail)."""
     if r0 <= 0:
         raise ValueError("R(G*) must be positive")
-    patched: set[str] = set()
-    out: list[float] = []
-    rk = r0
-    for inst in ranking[:k_max]:
-        patched.add(inst)
-        if inst in on_path:
-            rk, _ = prop.risk(patched)
-        out.append((r0 - rk) / r0)
-    while len(out) < k_max:  # fewer instances than K: the curve stays flat
-        out.append(out[-1] if out else 0.0)
-    return out
+    return rr_curve_detail(prop, ranking, k_max, on_path)["curve"]
 
 
 def aurrc(curve: Sequence[float]) -> float:
