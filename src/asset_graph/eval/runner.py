@@ -377,9 +377,29 @@ def _size_summary(sizes: list[dict]) -> dict:
     return out
 
 
+PREREG_TAG = "prereg-v1"
+
+
+def require_prereg(exp: Experiment, repo: Path) -> dict | None:
+    """A run labelled confirmatory needs the pre-registration tag in HEAD's history (§2.4)."""
+    if (exp.cfg.get("stats") or {}).get("label") != "confirmatory":
+        return None
+    try:
+        tag = subprocess.run(["git", "rev-list", "-n", "1", PREREG_TAG], cwd=repo,
+                             capture_output=True, text=True, check=True).stdout.strip()
+        subprocess.run(["git", "merge-base", "--is-ancestor", tag, "HEAD"], cwd=repo,
+                       capture_output=True, check=True)
+    except (OSError, subprocess.CalledProcessError) as e:
+        raise RuntimeError(
+            f"{exp.path.name} is labelled confirmatory, but tag {PREREG_TAG} is missing or not "
+            "an ancestor of HEAD; pre-register first (docs/prereg/)") from e
+    return {"tag": PREREG_TAG, "commit": tag}
+
+
 def run(exp_path: Path, out_root: Path = Path("runs"), log=print) -> Path:
     t_start = time.time()
     exp = load_experiment(exp_path)
+    prereg = require_prereg(exp, Path(asset_graph.__file__).resolve().parents[2])
     prep = prepare(exp)
     t0 = parse_time(exp.cfg["t0"])
     log(f"[{exp.name}] t0={t0.date()} pool={len(prep.signals)} CVEs "
@@ -467,6 +487,7 @@ def run(exp_path: Path, out_root: Path = Path("runs"), log=print) -> Path:
         "outcome_snapshots": {"kev_t0": prep.outcomes.kev_t0_snapshot,
                               "kev_t1": prep.outcomes.kev_t1_snapshot},
         "results_sha256": results_sha,
+        "prereg": prereg,
     }
     (out_dir / "run_manifest.json").write_text(dumps(manifest), encoding="utf-8")
     n_env = max(1, len(envs))
@@ -494,6 +515,7 @@ def sweep(exp_path: Path, out_root: Path = Path("runs"), log=print) -> Path:
     """
     t_start = time.time()
     exp = load_experiment(exp_path)
+    prereg = require_prereg(exp, Path(asset_graph.__file__).resolve().parents[2])
     sw = exp.cfg["sweep"]
     param = sw["param"]
     values = [float(v) for v in sw["values"]]
@@ -541,7 +563,7 @@ def sweep(exp_path: Path, out_root: Path = Path("runs"), log=print) -> Path:
                 "variants_sha256": (sha256_file(exp.rel(exp.cfg["variants"]))
                                     if exp.cfg.get("variants") else None),
                 "leakage_checks": {"status": "passed", **prep.leakage},
-                "sweep_sha256": sha}
+                "sweep_sha256": sha, "prereg": prereg}
     (out_dir / "run_manifest.json").write_text(dumps(manifest), encoding="utf-8")
     timing = {"elapsed_s": round(time.time() - t_start, 2), "platform": platform.platform(),
               "seconds_total": {k: round(t, 3) for k, t in sorted(timer.items())}}

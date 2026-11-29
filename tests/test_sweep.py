@@ -40,3 +40,24 @@ def test_sweep_is_paired_and_deterministic(tmp_path):
         if res["aurrc"]["0.0"][i] is not None:
             assert res["aurrc"]["0.0"][i][1] == res["aurrc"]["0.5"][i][1]
     assert len(res["h4"]["D"]) == 2
+
+
+def test_confirmatory_runs_need_the_prereg_tag(tmp_path):
+    import subprocess
+
+    import pytest
+
+    from asset_graph.eval.runner import load_experiment, require_prereg
+
+    p = _exp(tmp_path)
+    cfg = yaml.safe_load(p.read_text())
+    cfg["stats"] = {"label": "confirmatory"}
+    p.write_text(yaml.safe_dump(cfg))
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    with pytest.raises(RuntimeError, match="prereg-v1"):
+        require_prereg(load_experiment(p), repo)
+    cfg["stats"] = {"label": "pilot"}
+    p.write_text(yaml.safe_dump(cfg))
+    assert require_prereg(load_experiment(p), repo) is None
