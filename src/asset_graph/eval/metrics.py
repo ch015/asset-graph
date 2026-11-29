@@ -96,3 +96,44 @@ def km_median(values: Sequence[int | None], k_max: int) -> float | None:
         if surv <= 0.5 + 1e-12:
             return float(t)
     return None
+
+
+# ---------------------------------------------------------------- v0.2 metrics (§7.2-§7.4)
+
+def pcr_at_k(g, ranking: Sequence[str], ks: Sequence[int]) -> dict[int, float | None]:
+    """PCR@k on G*_det: share of initially connected (entry, target) pairs cut by S_k."""
+    from asset_graph.model.graph import reachable_targets
+
+    of_inst = g.actions_of_instance()
+    entries = sorted(g.entries.values())
+    base = {e: reachable_targets(g, e) for e in entries}
+    n0 = sum(len(v) for v in base.values())
+    out: dict[int, float | None] = {}
+    for k in ks:
+        if n0 == 0:
+            out[k] = None
+            continue
+        disabled = {ai for i in ranking[:k] for ai in of_inst.get(i, ())}
+        after = sum(len(reachable_targets(g, e, disabled) & base[e]) for e in entries)
+        out[k] = (n0 - after) / n0
+    return out
+
+
+def wpr_at_k(curve: Sequence[float], r0: float, eps_mc: float, ks: Sequence[int]) -> dict:
+    """WPR@k: share of the first k picks whose marginal true risk reduction <= eps_MC."""
+    marg = [r0 * (curve[0] if i == 0 else curve[i] - curve[i - 1]) for i in range(len(curve))]
+    return {k: sum(m <= eps_mc for m in marg[:k]) / k for k in ks if k <= len(curve)}
+
+
+def ng_at_k(method: Sequence[float], random: Sequence[float], oracle: Sequence[float],
+            eps: float = 0.01) -> dict:
+    """NG@k as a ratio of sums over I_k = {i : oracle_i - random_i > eps} (§7.2)."""
+    num = den = 0.0
+    used = 0
+    for m, r, o in zip(method, random, oracle, strict=True):
+        if o - r > eps:
+            num += m - r
+            den += o - r
+            used += 1
+    return {"ng": num / den if den > 0 else None, "n_used": used,
+            "n_excluded": len(method) - used}
