@@ -129,3 +129,20 @@ def on_path_instances(g: AttackGraph) -> set[str]:
         for ai in useful_actions
         if g.actions[ai].vuln_instance is not None
     }
+
+
+def reachable_targets(g: AttackGraph, start: int, disabled: set[int] = frozenset()) -> set[int]:
+    """Targets derivable from one entry fact when every non-disabled action works (PCR@k)."""
+    by_pre = g.actions_by_pre()
+    have = {start}
+    queue = [start]
+    while queue:
+        f = queue.pop()
+        for ai in by_pre[f]:
+            if ai in disabled:
+                continue
+            a = g.actions[ai]
+            if a.post not in have and all(p in have for p in a.pre):
+                have.add(a.post)
+                queue.append(a.post)
+    return {t for t in g.targets if t in have}

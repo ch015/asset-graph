@@ -160,3 +160,30 @@ class Propagator:
                                  bitorder="little")[:, :, : self.w.m].astype(np.float64)
             out[s:s + n] = np.einsum("t,tnm->n", tw, bits) / self.w.m
         return out
+
+
+def greedy_select(prop: Propagator, candidates: Sequence[str], tie_rank: dict[str, int],
+                  k_greedy: int) -> tuple[list[str], list[str]]:
+    """Greedy risk reduction on `prop`'s worlds (DESIGN.md §9.6 items 1, 4, 5).
+
+    Each step re-evaluates every remaining candidate (no lazy evaluation: risk
+    reduction on an AND/OR graph is not submodular) and takes the one with the
+    lowest risk after patching; ties go to the lower `tie_rank`. After
+    `k_greedy` steps the remaining candidates are ordered by the last step's
+    marginal reduction (largest first, ties by `tie_rank`).
+
+    Returns (greedy picks, remaining candidates in fill order).
+    """
+    chosen: list[str] = []
+    rest = sorted(candidates, key=lambda c: tie_rank[c])
+    last: dict[str, float] = {}
+    current = prop.risk(chosen)[0]
+    for _ in range(min(k_greedy, len(rest))):
+        risks = prop.batch_patch_risk(chosen, [[c] for c in rest])
+        best = float(risks.min())
+        j = next(i for i, r in enumerate(risks) if r <= best + 1e-12)
+        last = {c: current - float(r) for c, r in zip(rest, risks, strict=True)}
+        chosen.append(rest.pop(j))
+        current = best
+    fill = sorted(rest, key=lambda c: (-last.get(c, 0.0), tie_rank[c]))
+    return chosen, fill

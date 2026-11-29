@@ -12,10 +12,12 @@ from pathlib import Path
 from conftest import ROOT
 
 ALLOWED_PREFIXES = (
-    "__future__", "collections", "dataclasses", "functools", "itertools", "math", "typing",
-    "numpy",
+    "__future__", "collections", "dataclasses", "functools", "heapq", "itertools", "math",
+    "typing", "numpy",
     "asset_graph.model.observed", "asset_graph.model.vuln", "asset_graph.model.graph",
     "asset_graph.model.ids", "asset_graph.prioritize",
+    # generic propagation engine; it is itself checked against this list below
+    "asset_graph.propagate",
 )
 BANNED_CALLS = {"__import__", "open", "exec", "eval", "compile", "import_module"}
 
@@ -53,6 +55,11 @@ def test_prioritize_imports_only_the_observed_side():
     assert violations(_prioritize_files()) == []
 
 
+def test_propagation_engine_is_truth_free():
+    """prioritize/ may use asset_graph.propagate only because it imports nothing truth-side."""
+    assert violations([ROOT / "src" / "asset_graph" / "propagate.py"]) == []
+
+
 def test_checker_catches_ingest_and_dynamic_imports(tmp_path):
     planted = tmp_path / "planted.py"
     planted.write_text(
@@ -71,7 +78,8 @@ def test_methods_only_receive_observed_graph():
     import inspect
 
     from asset_graph.prioritize.baselines import METHODS
+    from asset_graph.prioritize.graph import GRAPH_METHODS
 
-    for fn in METHODS.values():
+    for fn in [*METHODS.values(), *GRAPH_METHODS.values()]:
         params = list(inspect.signature(fn).parameters)
         assert params[0] == "obs"
