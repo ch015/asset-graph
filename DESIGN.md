@@ -1,7 +1,7 @@
 # asset-graph 설계 문서 (DESIGN.md)
 
-- 상태: **v1.1 (독립 검토 반영 + v0.1 구현 반영)**. 구현 범위와 미구현 항목은 §15 v0.1 "구현 상태"에 있다. 이 문서의 나머지 절은 v0.2 이후를 포함한 전체 설계다. 구현된 것처럼 읽히지 않도록, 구현과 다른 곳은 그 자리에 "v0.1 구현" 메모를 붙였다.
-- 작성일: 2026-11-29 (v0 작성, 같은 날 v1 개정, 같은 날 보강과 v0.1 구현)
+- 상태: **v1.2 (독립 검토 반영 + v0.1·v0.2 구현 반영)**. 구현 범위와 미구현 항목은 §15의 v0.1·v0.2 "구현 상태"에 있다. 이 문서의 나머지 절은 v0.3 이후를 포함한 전체 설계다. 구현된 것처럼 읽히지 않도록, 구현과 다른 곳은 그 자리에 "v0.1 구현"·"v0.2 구현" 메모를 붙였다.
+- 작성일: 2026-11-29 (v0 작성, 같은 날 v1 개정, 같은 날 보강과 v0.1 구현). v0.2 구현 반영 2026-11-30
 - 라이선스: MIT (본 저장소의 코드와 문서. 외부 데이터와 표준은 각자의 라이선스를 따른다. §4 참조)
 
 > **사실 확인 표기 규칙**
@@ -68,6 +68,7 @@ RQ5a·b는 의도적 취약 환경을 쓰므로 **준-외적(semi-external) 타�
 
 - v0.2 예비 실험 **전에** `docs/prereg/` 아래에 가설, 판정 규칙, 기준 조건, 지표 수식, N, β, 시드 범위, 규칙 집합 해시를 기록한다. 이것을 서명된 git 태그(`prereg-v1`)로 고정하고, 가능하면 OSF에도 등록한다. COS는 OSF 사전 등록을 공개 서비스로 운영한다 ✅(cos.io/initiatives/prereg). 자유 형식(open-ended) 템플릿과 무료 여부는 2차 출처로만 확인했다 ⚠️. v0.2 사전 등록 직전에 osf.io/registries에서 확인한다. 주 수단은 서명 태그이므로 OSF를 쓸 수 없어도 절차는 그대로다.
 - 모든 보고서에는 사전 등록 태그의 커밋 해시를 넣는다. 이후 변경은 `CHANGES.md`에 기록하고 "사전 등록 후 변경"으로 표시한다.
+- **v0.2 구현 메모**: 사전 등록 **초안**은 `docs/prereg/prereg-v1.md`, 변경 기록은 `docs/prereg/CHANGES.md`에 있다. 서명 태그 `prereg-v1`은 만들지 않았다. 서명은 저장소 소유자의 키로 소유자가 해야 하고, 초안의 기준 조건·β·N을 소유자가 검토해야 하기 때문이다. OSF 등록도 하지 않았다. 확증 실행 파일 `experiments/confirm-mid.yaml`(H1·H3)과 `confirm-mid-sweep.yaml`(H4)은 정의만 했고 돌리지 않았다. 실행기는 `stats.label: confirmatory`인 실험을 `prereg-v1` 태그가 HEAD의 조상이 아니면 거부한다(`tests/test_sweep.py`). 예비 실험(시드 2000~2029)은 사전 등록 전에 허용된 실행이므로 돌렸다(§15 v0.2).
 
 ## 3. 범위와 비범위
 
@@ -222,7 +223,9 @@ RQ5a·b는 의도적 취약 환경을 쓰므로 **준-외적(semi-external) 타�
 | 13. f_on 제어 | 목표 f_on에 맞도록 경로 위 인스턴스 비율을 조정(구성 요소 배치 재샘플링, 허용 오차 ±0.02) | `f_on_target` |
 
 - 프로파일은 3종이다: `small-startup`, `mid-enterprise`, `multi-account-large`. 파라미터 값의 현실성을 주장하지 않으며, 민감도 분석(E5) 대상으로 공개한다.
+- **v0.2 구현 메모**: 세 프로파일을 모두 구현했다(`profiles/`). `small-startup`은 v0.1 단일 계정 생성기(`synth/world.py`의 `generate`, 난수 사용 순서 그대로)를 쓰고, 나머지 둘은 다계정 생성기(`generate_multi`)를 쓴다. 다계정 생성기는 서브넷 틀을 계정마다 복제하고, 계정 간 app→app 흐름(`p_cross_account_flow`), 계정 간 역할 신뢰(`p_cross_account_trust`), 계정별 관리자 역할과 데이터 저장소, 유출 키 여러 개를 만든다. 12단계(관측 변환)는 구현했다(§6.6 메모). 11단계(이전 에폭, ρ_stale)와 13단계(f_on 제어)는 구현하지 않았다. f_on은 측정만 하고, Ĝ 기준 f̂_on과 V_crit·V̂_crit 겹침 수를 `meta`에 함께 기록한다.
 - **규모 목표** 📐: `small-startup` 노드 ~10³·VulnInstance ~200, `mid-enterprise` 노드 ~10⁴·VulnInstance ~2,000, `multi-account-large` 노드 ~10⁵·VulnInstance ~20,000. 10⁶은 RQ4 확장성 실험에만 쓴다.
+  - v0.2 실측 ✅(실데이터 t₀ = 2025-04-01 풀, 기준 노이즈, 환경 시드 2000 한 개): VulnInstance 193 / 1,966 / 19,277, 공격 그래프 사실 노드 63 / 390 / 3,488, 간선(action) 168 / 1,624 / 29,274. VulnInstance 수는 목표와 맞는다. 그래프 노드 수는 사실 노드만 세면 목표보다 한 자릿수 작다(구성 요소·정책 노드는 공격 그래프에 사실 노드로 들어가지 않는다).
 - 생성기 출력에는 생성 파라미터, 시드, 데이터 스냅샷 ID, 실현된 f_on이 들어간 `meta.json`이 붙는다.
 
 ### 6.3 CVE 풀, 시점 스냅샷, 결과 변수 (누수 방지)
@@ -260,6 +263,7 @@ RQ5a·b는 의도적 취약 환경을 쓰므로 **준-외적(semi-external) 타�
 - 취약점과 무관한 간선(역할 위임, 비밀 탈취, 권한 상승 원시 동작)은 유형별 기본 확률 + 잡음.
 - β와 τ는 사전 등록(§2.4) 때 고정한다. 결과를 본 뒤 바꾸지 않는다. 바꿔야 하면 §2.3 절차를 따른다.
 - 한 변형에서만 성립하는 결론은 "진리 모델 의존적"으로 표기한다.
+- **v0.2 구현 메모**: T-A, T-B, T-C를 구현했다(`synth/truth.py`, 실험 파일의 `truth_model`로 고른다). 세 변형은 인스턴스별 같은 표준정규 난수를 쓰고 τ로만 크기를 바꾼다. T-C의 τ는 `tau_c` = 2.0이다("τ를 크게", 설계 값). β와 τ는 v0.1 임시값 그대로이며, 사전 등록 초안(§2.4)이 이 값을 고정 대상으로 적는다.
 - **상관 변형** `T-A-corr`(v0.3, 검토 m-16): 같은 CVE의 인스턴스들은 공유 잠재변수 u_v ~ 𝒩(0, τ_u²)를 갖고, 시행마다 공유 성분을 함께 샘플링한다. RQ1·RQ2 결과를 공개할 때 독립 변형과 상관 변형을 함께 보고한다.
 
 ### 6.5 준-외적 정답: 의도적 취약 랩 (RQ5, v0.5+)
@@ -281,6 +285,13 @@ RQ5a·b는 의도적 취약 환경을 쓰므로 **준-외적(semi-external) 타�
 | ρ_spur | 구조 간선 | 같은 유형의 존재하지 않는 간선을 (진리 구조 간선 수 × ρ_spur)개 무작위로 추가한다 |
 | ρ_stale | 노드 상태 | VulnInstance 존재 여부, 정책 부착, SG 규칙 각각을 확률 ρ_stale로 "이전 에폭" 상태로 바꾼다. 이미 패치된 취약점이 남아 보이거나, 새 취약점이 안 보이는 경우가 생긴다 |
 | η_hidden, η_false | 규칙 | §6.1 |
+
+**v0.2 구현 메모** (`src/asset_graph/synth/observe.py`, `rules/variants/variants-v0.yaml`):
+- ρ_miss와 ρ_spur를 적용하는 구조 관계는 7종이다: 인터넷 노출, 워크로드 간 흐름(R8의 근거), 실행 신원(`RUNS_AS`), 저장 자격 증명(`STORES`), 역할 신뢰(assume), 권한 상승 원시 동작 허용, 데이터 저장소 읽기 허용. 허위 관계는 같은 유형의 존재하지 않는 관계에서 균등 추출하고, 실행 신원은 워크로드당 하나를 넘지 않는다.
+- **취약점 인벤토리(`HAS_VULN`, `RUNS`)는 흔들지 않는다**. 점수 기준선을 포함한 모든 방법이 같은 인스턴스 목록을 순위화하게 하려는 것이다. 인스턴스가 보이지 않거나 남아 보이는 경우는 ρ_stale(미구현)의 몫으로 둔다.
+- 규칙 불일치는 방어자 규칙을 **진리 구조에 적용한 그래프 R̂(W\*)** 위에서 고른다. R_false는 R2·R4·R5·R7·R8 간선 중 round(η_false × R̂(W\*)의 공격 간선 수)개를 G\*에서 지운다. 취약점 간선은 R_false 대상이 아니다. R_hidden은 방어자 규칙이 만들 수 없는 간선 3종(H1 흐름 인벤토리에 없는 같은 서브넷 이동, H2 방어자 목록에 없는 권한 상승 원시 동작, H3 저권한 실행으로 읽히는 저장 자격 증명)의 후보에서 G\* 공격 간선의 η_hidden 비율이 되도록 추가한다. 후보가 모자라면 전부 쓰고 실현값을 낮게 보고한다(`meta.rule_mismatch.eta_hidden_realized`).
+- 구조 노이즈는 `noise`, 규칙 불일치는 `rule_mismatch` 스트림에서만 뽑는다. 그래서 G\*와 p\*는 ρ_miss·ρ_spur에 따라 바뀌지 않고, ρ 스윕이 환경 단위로 쌍대가 된다(§7.5). 첫 구현은 R_false를 Ĝ에서 같은 스트림으로 골라 G\*가 ρ에 따라 바뀌었다. 스윕 테스트가 이를 잡았고 고쳤다.
+- 네 비율이 모두 0이면 Ĝ는 G\*와 구조가 같다(v0.1 동작). 이때 v0.1의 모든 방법 기록이 바이트 단위로 같음을 확인했다.
 
 ## 7. 평가 지표 정의
 
@@ -312,9 +323,10 @@ $$R(G) = \sum_{t \in T} w_t \cdot \Pr_{s \sim \pi,\, m}\big[\text{Reach}_m(s, t)
   - 탐욕 오라클은 최적이 아니므로 NG > 1이 나올 수 있다. 잘라내지 않고 그대로 보고하며, 이 경우 "오라클 부최적"의 증거로 기록한다.
   - 오라클 종류를 아래첨자로 표기한다: NG_greedy(모든 환경), NG_exact(§9.3 정확 최적이 가능한 소형 환경만).
   - 환경 단위 부트스트랩으로 CI를 낸다.
+  - v0.2 구현: NG_greedy@k는 `summary`의 `NG@k` 열(분모는 `O-greedy`, 무작위는 `B-random`), NG_exact@k(k ≤ 3)는 `results.json`의 `oracle_exact`에 있다. NG의 부트스트랩 CI는 아직 내지 않는다.
 - **이득 분해 (검토 B-01)**:
   $$\Delta_{\text{filter}} = \text{AURRC}(\texttt{G-reach}) - \text{AURRC}(\texttt{B-combo}),\qquad \Delta_{\text{order}} = \text{AURRC}(\texttt{G-greedy}) - \text{AURRC}(\texttt{G-reach})$$
-  `G-reach`는 `B-combo` 순서를 Ĝ 경로 위 인스턴스로 제한한 것이다. 그래서 Δ_filter는 "경로 밖 인스턴스 제거"의 몫이고, Δ_order는 "경로 위에서 순서를 바꾼" 몫이다. 두 값의 합은 `G-greedy` − `B-combo`와 같다.
+  `G-reach`는 `B-combo` 순서를 Ĝ 경로 위 인스턴스로 제한한 것이다. 그래서 Δ_filter는 "경로 밖 인스턴스 제거"의 몫이고, Δ_order는 "경로 위에서 순서를 바꾼" 몫이다. 두 값의 합은 `G-greedy` − `B-combo`와 같다. v0.2 구현: `results.json`의 `stats.decomposition`(HL, BCa 95% CI)에 있다.
 
 ### 7.3 경로 기반 보조 지표
 
@@ -324,6 +336,7 @@ $$R(G) = \sum_{t \in T} w_t \cdot \Pr_{s \sim \pi,\, m}\big[\text{Reach}_m(s, t)
 - **공격자 노력 증가**: 간선 비용 $c_e = -\ln p^*_e$, 최소 비용 경로 $d(s,t)$.
   $$\Delta\text{Effort@}k = \frac{1}{|P|}\sum_{(s,t)\in P} \big(\min(d_{G^*\setminus S_k}(s,t), C_{\max}) - d_{G^*}(s,t)\big)$$
   P는 처음에 도달 가능한 쌍, C_max는 차단 시 상한(기본 $-\ln 10^{-6}$). AND 노드는 전제 비용의 합으로 계산한다(근사).
+- v0.2 구현: PCR@k는 구현했다(k ∈ {5, 10, 20}). 진입점 하나와 목표 하나의 쌍을 센다. `multi-account-large`에서는 계산량 때문에 끌 수 있다(`pcr: false`). ΔEffort@k는 구현하지 않았다.
 
 ### 7.4 선택 품질 지표
 
@@ -332,6 +345,7 @@ $$R(G) = \sum_{t \in T} w_t \cdot \Pr_{s \sim \pi,\, m}\big[\text{Reach}_m(s, t)
 - **낭비 패치 비율**: 진리 위험의 한계 감소가 몬테카를로 해상도 이하인 선택의 비율.
   $$\text{WPR@}k = \frac{1}{k}\sum_{i=1}^{k} \mathbb{1}\big[R(G^* \setminus S_{i-1}) - R(G^* \setminus S_i) \le \epsilon_{\text{MC}}\big]$$
   ε_MC는 몬테카를로 표준오차의 2배다.
+- v0.2 구현: P@k와 WPR@k를 구현했다. WPR의 ε_MC는 그 환경 R(G\*)의 몬테카를로 표준오차의 2배다. 한 번의 패치가 줄이는 위험은 대개 이보다 작아서, 이 정의로는 오라클도 WPR이 높게 나온다(§15 v0.2 결과). 정의를 바꿀지는 사전 등록 전에 정한다(`docs/prereg/CHANGES.md`).
 
 ### 7.5 강건성 지표 (RQ3)
 
@@ -354,6 +368,11 @@ $$R(G) = \sum_{t \in T} w_t \cdot \Pr_{s \sim \pi,\, m}\big[\text{Reach}_m(s, t)
 - 구성마다 독립 환경 N = 200개(시드 0~199, 4개 t₀에 균등 배정). 예외로 `multi-account-large`는 N = 30(탐색 전용, §9.6)이다. 한 환경 안에서 모든 방법을 비교하므로 **환경 단위 쌍대 비교**를 쓴다.
 - 확증 가설의 검정과 판정은 §2.1과 §2.2를 따른다. 탐색 셀: 쌍대 차이의 HL 추정치, BCa 부트스트랩 95% CI(재표본 10,000), Cliff's δ.
 - 검정력: v0.2 예비 실험(N = 30, 사전 등록 전 별도 시드 2000~2029)의 분산으로 N = 200이 H1의 기준(LB > 0.10)을 판정하기에 충분한지 확인한다. 부족하면 **사전 등록 전에** N을 늘린다.
+- **v0.2 구현 메모** (`src/asset_graph/eval/stats.py`):
+  - H1: dᵢ − 0.10에 단측 Wilcoxon(SciPy), HL과 Walsh 평균 순서통계량의 단측 95% 하한(정규 근사 지수). H3·H4는 p값이 아니라 CI로 판정하므로 Holm 순서를 정할 수 없다. 그래서 H1의 p에 계열 크기 3의 Bonferroni 보정(Holm보다 보수적인 상한)을 붙여 판정한다(`p_family_adjusted`).
+  - 탐색 셀: HL, HL에 대한 BCa 부트스트랩 95% CI(재표본 10,000, SciPy `bootstrap`), Cliff's δ.
+  - H3: 요인 효과별 환경 단위 백분위 부트스트랩 CI(B = 2,000). H4: `asset-graph sweep`, ρ\* 선형 보간, 환경 복원 추출(B = 2,000)의 역 CDF 백분위 구간(교차 없음 = ∞).
+  - 검정력: 예비 실험의 HL과 표준편차로 단측 검정(위치 > 0.10)의 80% 검정력 N을 정규 근사로 구하고 Wilcoxon의 점근 상대 효율 3/π로 나눈다(`n_required_power80`). 근사이며 시뮬레이션 검정력은 아니다.
 
 ## 8. 그래프 모델과 공격 간선
 
@@ -425,6 +444,7 @@ $$R(G) = \sum_{t \in T} w_t \cdot \Pr_{s \sim \pi,\, m}\big[\text{Reach}_m(s, t)
 
 - **결측 처리**: CVSS 결측은 "점수 있음"보다 뒤에 둔다. EPSS 결측(t₀ 파일에 CVE가 없음)은 0으로 둔다. KEV는 결측이 없다(등재/미등재). 모든 정렬 키에서 같은 규칙을 쓴다.
 - **공통 동점 처리 (검토 m-14)**: 마지막 키를 (CVE 연도 정수, CVE 일련번호 정수, Component ID, Workload ID) 오름차순으로 둔다. CVE ID 문자열 사전순은 쓰지 않는다.
+- **v0.2 구현 메모**: `B-exposure`를 구현했다(관측 Ĝ의 인터넷 노출 워크로드). τ_e 보정은 구현하지 않았다. 모든 v0.2 결과는 "조정 없음" 조건(τ_e = 백분위 0.9, κ = 1.0, 유형별 기본 확률)이다. 설계의 주 결과는 "조정함"이므로, 사전 등록 전에 보정을 구현하거나 "조정 없음"을 주 결과로 바꾸는 변경을 `CHANGES.md`에 남겨야 한다.
 - **조정 대칭성 (검토 m-13)**: τ_e는 후보 {0.1(절대값), 백분위 0.9, 백분위 0.95} 중에서 **그래프 방법과 같은 보정 시드(1000~1049)**로 고른다. 모든 방법을 "조정함"(주 결과)과 "조정 없음"(사전 지정 기본값: τ_e = 백분위 0.9, κ = 1.0, 유형별 기본 확률) 두 조건으로 보고한다.
 
 ### 9.3 그래프 기반 방법 (Ĝ와 관측 신호만 사용)
@@ -446,6 +466,15 @@ $$R(G) = \sum_{t \in T} w_t \cdot \Pr_{s \sim \pi,\, m}\big[\text{Reach}_m(s, t)
   - `O-greedy`: G\*와 p\*의 `select` 세계에서 `G-greedy`와 같은 절차. 상한 참조용이며 방법이 아니다. `src/asset_graph/oracle/`에 둔다(§10.1).
   - `O-exact` (소형 환경): 공격 간선 ≤ 200인 `small-startup` 환경에서 k ≤ 3에 대해, G\*_det 경로 위 후보(최대 60개로 제한, 초과 시 해당 환경은 제외)를 **전수 열거**한다. 고정된 `select` 세계에서 R을 최소화하는 조합을 구하고, `eval` 세계로 채점한다. C(60, 3) = 34,220 조합이다. k > 3의 정확 최적은 정의하지 않는다. 표본 평균 근사 정수계획(SAA-ILP: 세계 m과 사실 노드마다 도달 변수를 두고 AND/OR 제약을 선형화)은 순환 의존이 있는 AND/OR 그래프에서 정식화가 까다롭다. 그래서 연구 과제(§17-6)로 남긴다.
 - 그래프 방법의 하이퍼파라미터(κ, 유형별 고정값)는 보정 시드 집합(1000~1049)에서만 정하고, 평가 시드(0~199)에서는 고정한다.
+- **v0.2 구현 메모** (`src/asset_graph/prioritize/graph.py`, `src/asset_graph/oracle/oracles.py`). 표의 방법과 `O-greedy`, `O-exact`를 모두 구현했다. 설계가 정하지 않은 부분은 이렇게 정했다.
+  - p̂: EPSS가 없는 인스턴스는 EPSS = 0이므로 KEV가 아니면 p̂ = 0이다. 실데이터에서 EPSS는 대부분 매우 작아서, p̂로 고른 `G-greedy`는 KEV 인스턴스와 소수의 높은 EPSS에 끌린다. `G-greedy-noepss`의 유형별 고정값은 remote_code_exec 0.5, auth_rce·auth_bypass·local_privesc·cred_disclosure 0.3, client_exec 0.2다(조정 없음 기본값).
+  - h(v): Ĝ_det에서 진입점부터 v 간선의 전제 사실까지의 최소 간선 수.
+  - g_priv(v): v 간선의 결론에서 Ĝ_det 전방 폐포(모든 간선이 작동한다고 봄)를 구하고, 그 안의 신원 권한 사실 수 + 목표 가치 합을 환경 내 최댓값으로 나눈다. `G-privesc`는 `G-factor[0,1,0]`과 같다.
+  - `G-centrality`: 진입점(π_s 가중)→목표(w_t 가중) 최단 경로에 대한 간선 단위 Brandes 매개 중심성, 비용 −ln p̂ + 10⁻⁶(p̂ = 1인 간선이 만드는 비용 0 순환을 막는 작은 홉 비용). p̂ = 0인 간선은 지나지 않는다.
+  - `G-mincut`: **설계의 비용 −ln(1 − p̂)을 쓰지 않았다.** κ = 1이면 KEV 간선은 모두 p̂ = 1이라 용량이 무한대(절대 안 끊김)이고, EPSS가 없는 인스턴스는 p̂ = 0이라 용량이 0(공짜로 끊김)이기 때문이다. 대신 인스턴스 간선마다 용량 1, 패치로 없앨 수 없는 간선은 무한대로 두고, (진입점, 목표) 쌍마다 π_s·w_t가 큰 순서로(최대 200쌍) 최소 절단을 구한다. 앞선 절단은 패치된 것으로 보고, 절단의 새 인스턴스를 `B-combo` 순서로 붙인 뒤 나머지는 `G-reach` 순서다. 진입점 하나를 묶은 전역 절단은 피싱 사용자처럼 취약점 없이 목표에 닿는 진입점 때문에 거의 항상 무한대가 되어 쓰지 않았다. 최소 절단은 Dinic 구현이고 작은 그래프에서 전수 탐색과 같음을 테스트한다.
+  - `G-greedy`·`O-greedy`: §9.6의 후보 축소, 비트셋, K_g 뒤 마지막 단계 한계 감소 순서를 따른다. 동점은 `B-combo` 순서다. 매 단계 후보 전체를 재평가한다(지연 평가 없음). 영향 세계만 다시 계산하는 최적화(§9.6 3항)는 하지 않았고, 대신 후보 여러 개를 단어 축으로 쌓아 한 번에 전파한다.
+  - `O-exact`: 공격 간선 ≤ 200, 경로 위 후보 ≤ 60인 환경에서 k = 1, 2, 3 각각의 최적 집합을 `select` 세계에서 전수 열거로 찾고 `eval` 세계로 채점한다. 작은 그래프에서 전수 탐색과 같음을 테스트한다.
+  - 방어자는 진입점 집합과 π를 안다(유출 키가 누구의 것인지 포함). 공격자 프로파일을 양쪽에 공통인 설계 가정으로 둔 것이다. 이것이 그래프 방법에 유리한 정보라는 점을 §14에 둔다.
 
 ### 9.4 RQ2 요인 설계 (검토 M-06)
 
@@ -532,12 +561,13 @@ $$\text{score}_{a,b,c}(v) = \hat p_v \cdot \big(\mathbb{1}[v \in \hat V_{\text{c
 
 **정보 흐름 규칙**:
 - `prioritize/`는 `TrueGraph`, `p*`, `oracle/`, `sim/`의 진리 측 API를 import할 수 없다. 타입 분리(`ObservedGraph`/`TrueGraph`)와 정적 import 검사 테스트로 강제한다. v0.1 구현(검토 m-04): 검사는 **허용 목록** 방식이다. `prioritize/`는 표준 라이브러리 일부, numpy, `asset_graph.model.{observed, vuln, graph, ids}`, `asset_graph.prioritize`만 import할 수 있고, 상대 import와 `open()`·`import_module()`·`__import__()`·`exec()`·`eval()` 호출도 막는다. 처음의 금지 목록 방식은 `asset_graph.ingest`(미래 KEV 파일을 직접 읽는 경로)와 동적 import를 놓쳤다. 또 Ĝ는 G\*의 그래프 객체를 공유하지 않고 깊은 복사본을 받는다. 방법이 Ĝ를 고쳐도 평가 그래프는 바뀌지 않는다.
+- v0.2 구현: 비트셋 전파 엔진은 진리를 모르는 범용 모듈 `asset_graph.propagate`로 옮겼다. `prioritize/`는 이 모듈을 import할 수 있고, 정보 흐름 테스트가 이 모듈 자체도 같은 허용 목록으로 검사한다. `sim/bitset.py`는 이를 다시 내보낸다.
 - `oracle/`은 `prioritize/` 밖에 두며 `TrueGraph`만 받는다.
 - 관측 신호 생성기 `signals.build(as_of=t₀)`는 날짜가 붙은 데이터 접근자로만 데이터를 읽는다. 접근자는 t₀보다 늦은 스냅샷을 요청받으면 예외를 던진다. **누수 검사 테스트**는 스냅샷 날짜, 레코드의 `dateUpdated`, CISA-ADP 컨테이너 날짜 중 하나라도 t₀를 넘으면 실패한다.
 
-### 10.2 디렉터리 구조 (v0.1 구현 반영)
+### 10.2 디렉터리 구조 (v0.2 구현 반영)
 
-✔ = v0.1에 있음, · = 계획(아직 없음).
+✔ = 있음(v0.1 또는 v0.2), · = 계획(아직 없음).
 
 ```
 asset-graph/
@@ -550,25 +580,28 @@ asset-graph/
 │   ├── ingest/       ✔ kev.py, epss.py, cve5.py(일일 zip), cvss.py, manifest.py(fetch)
 │   │                 · cyclonedx.py, cartography.py(v0.4)
 │   ├── signals/      ✔ as_of 접근자, 관측 신호 생성, 누수 검사
-│   ├── synth/        ✔ CVE 풀, 결과 변수, small-startup 생성기, 진리 모델 T-A
-│   │                 · 프로파일 2종, T-B/T-C/T-A-corr, 관측 노이즈, 규칙 불일치, f_on 제어
+│   ├── synth/        ✔ CVE 풀, 결과 변수, 생성기 2종(단일·다계정), 진리 모델 T-A/T-B/T-C,
+│   │                   관측 노이즈(ρ_miss, ρ_spur), 규칙 불일치(η)
+│   │                 · T-A-corr, ρ_stale, f_on 제어
 │   ├── attack/       ✔ 규칙 엔진(R1~R8), CVE 영향 유형 분류표 v0
-│   ├── analysis/     · 최소 절단, 중심성, 최단 비용 경로 (v0.2~0.3)
-│   ├── prioritize/   ✔ baselines.py(B-random/cvss/epss/kev-cvss/combo)
-│   │                 · graph/(G-*), B-exposure, B-ssvc
-│   ├── oracle/       · O-greedy, O-exact (v0.2)
-│   ├── sim/          ✔ 비트셋 몬테카를로 전파(CRN). · select 스트림 선택용 표본(v0.2)
-│   ├── eval/         ✔ RR@k·AURRC·k_α·KM 중앙값, 실행기, 보고서. · 통계·판정 규칙(v0.2~0.3)
+│   ├── analysis/     · 최단 비용 경로(ΔEffort). 최소 절단·중심성은 prioritize/graph.py 안에 있다
+│   ├── propagate.py  ✔ 범용 비트셋 전파 엔진(벡터화), 탐욕 선택
+│   ├── prioritize/   ✔ baselines.py(B-*), graph.py(G-* 전부, B-exposure). · B-ssvc
+│   ├── oracle/       ✔ O-greedy, O-exact
+│   ├── sim/          ✔ 평가 측 비트셋(CRN, propagate 재수출)
+│   ├── eval/         ✔ 지표(RR·AURRC·k_α·NG·PCR·P·WPR), 실행기, ρ 스윕, 보고서, stats.py(검정·판정)
+│   ├── labeling.py   ✔ 영향 유형 라벨링 표본·양식·점수(라벨은 사람 작업)
 │   ├── seeds.py      ✔ SeedSequence 스트림
-│   └── cli.py        ✔ asset-graph fetch | synth | run | report
-├── rules/            ✔ attack-rules-v0.yaml(메타데이터). · variants/(R_hidden, R_false)
-├── profiles/         ✔ small-startup.yaml
-├── experiments/      ✔ sample-fixture.yaml(오프라인 샘플), e1-small.yaml(v0.1 DoD, 실데이터)
+│   └── cli.py        ✔ asset-graph fetch | synth | run | sweep | report | label-sample | label-score
+├── rules/            ✔ attack-rules-v0.yaml(메타데이터), variants/variants-v0.yaml(R_hidden, R_false)
+├── profiles/         ✔ small-startup.yaml, mid-enterprise.yaml, multi-account-large.yaml
+├── experiments/      ✔ sample-fixture(오프라인), e1-small*(실데이터), pilot-mid*(예비),
+│                       large-sample, confirm-mid*(확증, 사전 등록 전 실행 금지)
 ├── data/manifest.yaml                           ✔ 실데이터 스냅샷 목록과 sha256(파일은 커밋 안 함)
 ├── examples/fixture/ ✔ 합성 fixture(SYN- ID), scripts/make_fixture.py로 재생성
 ├── scripts/          ✔ make_fixture.py, check_secrets.py
-├── docs/             · prereg/, exposure-log.md, lab-runbook.md, 라벨링 가이드
-├── docker/           · (v0.2)
+├── docs/             ✔ prereg/(초안, 미서명), exposure-log.md, labeling-guide.md. · lab-runbook.md
+├── docker/           · (컨테이너가 필요한 단계가 아직 없다)
 └── tests/            ✔ 결정론, 정보 흐름, 누수 검사, fixture 재현성
 ```
 
@@ -582,10 +615,10 @@ asset-graph/
 | NumPy `==2.5.5` | 비트셋 전파(§9.6), 난수(PCG64, SeedSequence) | BSD-3-Clause 외 허용형(PyPI `license_expression`: BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) | ✅ (v0.1 고정) |
 | PyYAML `==6.0.4` | 매니페스트·프로파일·실험 YAML | MIT | ✅ (v0.1 고정) |
 | 개발: pytest `==9.2.0`, ruff `==0.17.6`, 빌드: hatchling `==1.33.0` | 테스트, 린트, 패키징 | MIT | ✅ (v0.1 고정, `uv.lock`) |
-| NetworkX 3.x (최신 3.7, 2026-09-21) | 기준 구현, 분석 알고리즘(절단, 중심성). v0.1은 쓰지 않음(v0.2 `G-mincut`·`G-centrality`에서 추가) | BSD-3-Clause | ✅ |
+| NetworkX 3.x (최신 3.7, 2026-09-21) | 기준 구현, 분석 알고리즘(절단, 중심성). **v0.2도 쓰지 않음**: 3.7의 `requires_python`이 `!=3.14.1,>=3.12`라서 지원 범위(3.12~3.14)를 한 패치 버전만큼 깎는다. 필요한 알고리즘(Dinic 최대 유량, 간선 단위 Brandes, Tarjan SCC)이 작아서 직접 구현하고 전수 탐색과 대조하는 테스트를 두었다 | BSD-3-Clause | ✅ (PyPI JSON, 2026-11-30) |
 | rustworkx | 대형 그래프(RQ4) 가속 경로 | Apache-2.0 | ✅ |
 | python-igraph | **사용하지 않음** | GPL-2.0 | ✅ (배제 근거) |
-| SciPy | 통계 검정, 부트스트랩. v0.1은 쓰지 않음(통계는 v0.2) | BSD | ⚠️ 버전은 추가 시 고정 |
+| SciPy `==1.18.1` | Wilcoxon 부호 순위 검정, BCa 부트스트랩, 정규 분위수 | BSD-3-Clause(배포 LICENSE.txt). 바이너리 휠은 GCC 런타임 라이브러리를 "GPL-3.0-or-later WITH GCC-exception-3.1"로 함께 싣는다. 이 프로젝트는 휠을 재배포하지 않고 uv로 설치만 한다 | ✅ 버전·라이선스 문서 / ⚖️ 런타임 예외 해석 |
 | pydantic | 스키마 검증, JSON 직렬화. **v0.1은 쓰지 않음**: 스키마가 작아 표준 라이브러리 `dataclasses`와 명시적 검증으로 충분했다. 외부 입력(CycloneDX 등)을 받는 v0.4에 다시 검토 | MIT | ✅ |
 | cyclonedx-python-lib | SBOM 파싱 | Apache-2.0 | ✅ |
 | mitreattack-python | ATT&CK STIX 조회 | Apache-2.0 | ✅ |
@@ -605,7 +638,7 @@ Rust 확장은 §9.6 실측 결과로 필요성이 확인될 때만 검토한다
 
 ### 12.2 시드
 
-- 루트 시드 하나에서 `numpy.random.SeedSequence.spawn`으로 다음 스트림을 분리한다: `synth`, `noise`, `select`(방법·오라클의 선택용 몬테카를로), `eval`(채점용 몬테카를로), `random_baseline`, `bootstrap`. 한 스트림의 사용량 변화가 다른 스트림 결과를 바꾸지 않게 하기 위해서다. v0.1 구현은 두 스트림을 뒤에 덧붙였다(기존 스트림의 번호와 난수는 그대로): `baseline_sensitivity`(`B-cvss-na-random`), `truth`(진리 모델의 εₑ와 비취약점 간선 잡음). 첫 구현은 εₑ를 `synth`에서 뽑아, 생성기의 난수 사용량이 바뀌면 진리 확률도 바뀌었다(검토 m-03). 테스트가 생성기에 난수 사용을 더해도 진리 확률이 같은지 확인한다.
+- 루트 시드 하나에서 `numpy.random.SeedSequence.spawn`으로 다음 스트림을 분리한다: `synth`, `noise`, `select`(방법·오라클의 선택용 몬테카를로), `eval`(채점용 몬테카를로), `random_baseline`, `bootstrap`. 한 스트림의 사용량 변화가 다른 스트림 결과를 바꾸지 않게 하기 위해서다. v0.1 구현은 두 스트림을 뒤에 덧붙였다(기존 스트림의 번호와 난수는 그대로): `baseline_sensitivity`(`B-cvss-na-random`), `truth`(진리 모델의 εₑ와 비취약점 간선 잡음). 첫 구현은 εₑ를 `synth`에서 뽑아, 생성기의 난수 사용량이 바뀌면 진리 확률도 바뀌었다(검토 m-03). 테스트가 생성기에 난수 사용을 더해도 진리 확률이 같은지 확인한다. v0.2는 두 스트림을 더 덧붙였다: `labeling`(라벨링 표본), `rule_mismatch`(R_false·R_hidden 선택, §6.6 메모). 관측 노이즈는 처음부터 있던 `noise`, `G-greedy`·오라클의 선택 표본은 `select`, 통계의 부트스트랩은 `bootstrap`(실험 첫 시드)을 쓴다.
 - 시드 범위: 평가 0~199, 보정 1000~1049, 예비 실험 2000~2029. 범위끼리 겹치지 않는다.
 
 ### 12.3 결정론
@@ -661,6 +694,8 @@ Rust 확장은 §9.6 실측 결과로 필요성이 확인될 때만 검토한다
 | 연구자 자유도 | 기준선·하이퍼파라미터를 결과를 보고 조정 | 사전 등록 태그, 보정 시드 분리, 조정 대칭성, 변경 기록 |
 | 연구자 지식 누수 | 규칙 작성자가 랩 정답을 미리 앎 | 규칙 동결, 노출 기록, 개발/평가 세트 분리(§6.5) |
 | 일반화 범위 | AWS 유사 IAM 의미론 하나 | 결론 범위 명시. 다른 제공자 프로파일은 로드맵 |
+| 방어자에게 주어진 공격자 정보 (v0.2) | 방어자 그래프 Ĝ는 진입점 집합과 π를 그대로 받는다. 어느 신원의 키가 유출되었는지도 포함된다. 실제 방어자는 이를 모른다 | 그래프 방법에 유리한 정보로 명시. 유출 키를 "모든 키 보유자에 대한 사전 분포"로 바꾼 조건을 v0.3 민감도로 검토 |
+| 단일 t₀ (v0.2) | 모든 v0.2 결과는 t₀ = 2025-04-01 하나다 | 반복 t₀ 매니페스트(§6.3)는 사전 등록 전 과제 |
 
 ## 15. 로드맵
 
@@ -692,7 +727,7 @@ Rust 확장은 §9.6 실측 결과로 필요성이 확인될 때만 검토한다
 | 진리 모델 T-A | ✔ 앞당겨 구현 | 원래 v0.2. 계수는 임시값이며 v0.2 사전 등록에서 고정 |
 | 기준선 5종 | ✔ 구현 | |
 | RR@k·AURRC 몬테카를로 표준오차(§7.1) | ✔ 구현 | 공통 난수 위의 비율 추정량, 델타 방법. 반복 표본의 실제 편차와 20% 안에서 맞는지 테스트(검토 m-08) |
-| CI(비밀값 없는 job, 3.12/3.13/3.14, 결과 해시 비교) | ✔ 워크플로 구현 | 원격 실행은 커밋 `060b24f`~`4f02934`에서 린트 오류로 실패. `fb65b29`에서 수정. 수정 뒤 원격 녹색 실행은 push 후 확인 ⚠️ |
+| CI(비밀값 없는 job, 3.12/3.13/3.14, 결과 해시 비교) | ✔ 워크플로 구현 | 원격 실행은 커밋 `060b24f`~`4f02934`에서 린트 오류로 실패. `fb65b29`에서 수정. 수정을 포함한 커밋 `2a89065`의 원격 CI는 세 job 모두 성공(메인 세션이 Actions에서 확인, 2026-11-30). Linux 결과 해시와 macOS 값의 일치는 미확인 |
 | 선행 연구 체계적 조사(§5) | · 미완료 | 문헌 선정 기준 미정. v0.2 |
 | §16 라이선스 항목 | 일부 해소 | NVD 이용 약관 등 남음(§16) |
 | 여러 t₀ 반복 | · 미구현 | v0.1은 t₀ = 2025-04-01 하나 |
@@ -700,7 +735,7 @@ Rust 확장은 §9.6 실측 결과로 필요성이 확인될 때만 검토한다
 **DoD 확인** (2026-11-29, Apple Silicon 노트북 1대, Python 3.12):
 - `asset-graph run experiments/e1-small.yaml`이 실데이터 스냅샷으로 끝까지 돈다. 환경 200개, 제외 0개. 첫 실행 22.9초(최대 메모리 약 0.58 GB), 캐시 사용 재실행 7.0초.
 - 두 번 실행한 `results.json`이 바이트 단위로 같다(sha256 `709229cb2581a4a0…`).
-- **정정 (구현 검토 M-02)**: 위 확인 당시(커밋 `4f02934`) "누수 검사 테스트가 CI에서 돈다"고 적었으나 사실이 아니었다. 커밋 `060b24f`에 들어간 린트 오류 때문에 GitHub Actions의 세 job이 모두 테스트 전에 실패했다. 따라서 그 시점에 DoD의 CI 항목은 충족되지 않았다. `fb65b29`에서 고쳤고, CI의 린트 단계를 로컬에서 그대로 실행해 통과를 확인했다. 원격 CI 녹색 실행은 push 후 확인한다 ⚠️.
+- **정정 (구현 검토 M-02)**: 위 확인 당시(커밋 `4f02934`) "누수 검사 테스트가 CI에서 돈다"고 적었으나 사실이 아니었다. 커밋 `060b24f`에 들어간 린트 오류 때문에 GitHub Actions의 세 job이 모두 테스트 전에 실패했다. 따라서 그 시점에 DoD의 CI 항목은 충족되지 않았다. `fb65b29`에서 고쳤고, CI의 린트 단계를 로컬에서 그대로 실행해 통과를 확인했다. 그 뒤 커밋 `2a89065`의 원격 CI는 Python 3.12/3.13/3.14 세 job 모두 성공했다(메인 세션 확인, 2026-11-30).
 - 첫 구현에서는 이 실행이 3시간 넘게 끝나지 않았다. 원인은 cvelistV5 릴리스 안쪽 `cves.zip`이 deflate 압축이라 앞으로만 읽을 수 있는데, 레코드를 이름 순서로 읽어 레코드마다 압축 해제를 처음부터 다시 했기 때문이다(레코드 300건에 79초). 물리 순서로 읽고 결과를 ID로 정렬하도록 고쳤고 회귀 테스트를 추가했다. 이 수정 전에는 DoD를 충족하지 못했다.
 - 기준선 결과(AURRC 평균, 커밋 `4f02934`): B-cvss 0.388, B-kev-cvss 0.383, B-combo 0.273, B-epss 0.165, B-random 0.062. 임시 계수 T-A와 프로파일 하나의 결과이며 판정 근거로 쓰지 않는다(통계 검정은 v0.2).
 
@@ -717,6 +752,43 @@ Rust 확장은 §9.6 실측 결과로 필요성이 확인될 때만 검토한다
 - §9.6 계산 예산 실측과 갱신.
 - 예비 실험(시드 2000~2029)으로 검정력을 확인한 뒤 **사전 등록 태그 `prereg-v1`**을 만든다.
 - **DoD**: 사전 등록 문서와 태그가 있고, 실측 계산 예산표가 있다.
+
+#### v0.2 구현 상태 (2026-11-30)
+
+| 항목 | 상태 | 비고 |
+|---|---|---|
+| `G-reach`, `G-exposure-hop`, `G-privesc`, `G-greedy`, `O-greedy`, `O-exact` | ✔ 구현, 실데이터로 실행 | v0.3 항목 `G-centrality`, `G-mincut`, `G-factor` 8셀, `B-exposure`도 앞당겨 구현 |
+| 진리 모델 T-A/B/C | ✔ 구현, 실행 | T-A-corr는 v0.3 |
+| 관측 노이즈와 규칙 불일치 | ✔ ρ_miss, ρ_spur, η_hidden, η_false | ρ_stale 미구현(§6.6 메모) |
+| f_on 제어 | · 미구현 | 측정만 |
+| 프로파일 3종 | ✔ 구현 | v0.3 항목을 앞당김. `multi-account-large`는 시간 측정 표본 3개 환경만 |
+| NG@k, Δ_filter/Δ_order, PCR@k, P@k, WPR@k | ✔ 구현 | NG의 CI, ΔEffort는 미구현 |
+| 통계·판정 규칙 | ✔ 구현(§7.7 메모) | |
+| §9.6 계산 예산 실측 | ✔ 아래 표 | |
+| 예비 실험(시드 2000~2029)과 검정력 | ✔ `pilot-mid`, `pilot-mid-sweep` | 검정력 결과는 `docs/prereg/prereg-v1.md` §6 |
+| 사전 등록 문서 | ✔ 초안 | **태그 `prereg-v1` 없음**: 소유자의 검토·서명 필요. 그래서 **v0.2 DoD는 충족되지 않았다** |
+| τ_e·κ 보정 | · 미구현 | 모든 결과가 "조정 없음"(§9.2 메모) |
+| 균등 추출 민감도 | ✔ 구현(`e1-small-uniform`) | |
+| 영향 유형 2인 라벨링 | · 도구만 구현 | 사람 작업, 미완(`docs/labeling-guide.md`) |
+| 여러 t₀ | · 미구현 | |
+
+**실측 계산 예산** (Apple Silicon 노트북 1대, Python 3.12, 단일 프로세스, 코드 커밋 `d871e4b`, 실데이터 풀, 기준 노이즈):
+
+| 프로파일 | VulnInstance / 간선(평균) | 후보 \|C\| Ĝ / G\* | M_sel, K_g | G-greedy 환경당 | O-greedy 환경당 | 환경당 전체 | 설계 추정(1방법 환경당) |
+|---|---|---|---|---|---|---|---|
+| small-startup | 180 / 161 | 19 / 25 | 512, 20 | < 0.02 s | < 0.02 s | 0.8 s (방법 23개 + 오라클 2종 + 평가) | ~2 s |
+| mid-enterprise | 2,019 / 1,631 | 197 / 269 | 512, 20 | 1.7 s | 2.7 s | 8.8 s | ~100 s |
+| multi-account-large | 19,161 / 31,428 | 1,777 / 2,673 | 128, 10 | 123 s | 201 s | 388 s | ~1,250 s |
+
+- small·mid는 추정보다 1~2 자릿수 빠르다. 전파를 벡터화하고 후보 여러 개를 단어 축으로 쌓아 한 번에 전파했기 때문이다(§9.6 2항). 확증 실험 `confirm-mid`(N = 200)는 약 30분, `confirm-mid-sweep`은 약 45분으로 추정한다 📐(예비 실험 시간 × 200/30).
+- `multi-account-large`: 3개 환경 1,165초, 최대 RSS 1.3 GB. 설계 추정(1방법 환경당 ~1,250 s)보다 작지만, 환경당 전체 388 s이므로 설계의 N = 30은 약 3.2시간 📐이다. 30분 실행 상한 때문에 v0.2에서는 3개 환경만 돌렸다. 예산 K = 50은 인스턴스 약 19,000개의 0.3%라서 오라클도 AURRC 0.005에 그친다. 이 프로파일의 비교에는 K를 인스턴스 수에 비례해 늘리는 조건이 필요하다(v0.3 검토).
+- Rust 확장은 필요하지 않다고 판단한다(실측이 추정보다 작다).
+
+**v0.2 결과 요약** (모두 탐색 또는 예비 결과. 확증 판정 아님. 상세는 README "v0.2 실측 결과"):
+- `small-startup`(평가 시드 0~199): 그래프 방법의 이득은 대부분 Δ_filter다(E0 0.240, 기준 노이즈 0.178; Δ_order 0.037, 0.011). §6.1이 예고한 구성 효과와 맞는다.
+- `mid-enterprise` 예비(N = 30): H1 대비(G-greedy − B-combo, RR@10) HL 0.025, LB 0.012로 여유 0.10에 한참 못 미친다. ρ_miss 스윕의 D(ρ)는 0.072에서 0 근처로 내려가고 첫 교차 ρ\* = 0.79, CI [0.59, ∞)다.
+- 생성기 건전성 점검 S1(T-C에서 B-combo > B-cvss)은 실패했다(B-cvss − B-combo 0.129 [0.113, 0.145]). §2.3에 따라 진리 모델은 바꾸지 않았다.
+- p̂를 EPSS로 만든 `G-greedy`는 유형별 고정값을 쓴 `G-greedy-noepss`보다 모든 조건에서 낮다.
 
 ### v0.3: RQ1·RQ2 확증
 - 프로파일 3종, 다계정·역할 위임, 비밀 노출.
@@ -749,7 +821,7 @@ Rust 확장은 §9.6 실측 결과로 필요성이 확인될 때만 검토한다
 
 ## 16. 사실 확인 로그
 
-확인일: 2026-11-29(v0 작성, 같은 날 v1 재확인, 같은 날 보강 재확인). 방법:
+확인일: 2026-11-29(v0 작성, 같은 날 v1 재확인, 같은 날 보강 재확인), v0.2 항목은 2026-11-30. 방법:
 - GitHub REST API: `gh api repos/<repo>`의 `license.spdx_id`와 `pushed_at`, `/license` 원문, `/releases`, `/contents`, `/commits?until=`.
 - 원본 데이터: KEV 현재판과 과거 커밋 JSON 비교, ATT&CK `enterprise-attack-20.1.json` 파싱.
 - 공식 웹페이지 열람: first.org, api.first.org, ecma-international.org(1판 PDF 포함), cwe.mitre.org, cisa.gov, cncf.io, aws.amazon.com, cos.io. 원 페이지가 사라진 경우 Wayback Machine 보관본.
@@ -817,6 +889,9 @@ Rust 확장은 §9.6 실측 결과로 필요성이 확인될 때만 검토한다
 | 클라우드 제공자 정책 | AWS: 허용 서비스 목록은 사전 승인 없이 보안 평가 가능, 금지 활동 목록 있음. 인벤토리 읽기만 하는 RQ5는 승인 대상 아님으로 판단 | ✅ 정책 원문 / ⚖️ 해석 |
 | 랩·계산 비용 | AWS 공식 온디맨드 가격(us-east-1, 게시 2026-11-24): t3.micro 0.0104, t3.small 0.0208, t3.medium 0.0416, c7g.4xlarge 0.580, c7i.4xlarge 0.714 USD/h. 추정표는 §9.6, §13 | ✅ 단가 / 📐 사용량 가정 |
 | OSF 사전 등록 | 서비스 존재 ✅(cos.io). 자유 형식 템플릿·무료 여부는 2차 출처 | ⚠️ (확인 시점: v0.2 사전 등록 직전) |
+| SciPy 고정 버전과 라이선스 | 1.18.1(2026-08-21 업로드, Python 3.12~3.15 분류자). 배포 `LICENSE.txt` 본문 BSD-3-Clause, 휠에 GCC 런타임 "GPL-3.0-or-later WITH GCC-exception-3.1" 동봉 | ✅ (PyPI JSON, 설치된 dist-info, 2026-11-30) / ⚖️ 런타임 예외 |
+| NetworkX 3.7의 Python 요구 | `requires_python` = `!=3.14.1,>=3.12` → v0.2에서 쓰지 않음 | ✅ (PyPI JSON, 2026-11-30) |
+| v0.2 생성기 규모 | VulnInstance 193 / 1,966 / 19,277, 간선 168 / 1,624 / 29,274 (시드 2000, 실데이터 풀) | ✅ (직접 실행) |
 | LGPL 라이브러리 import와 MIT 배포의 양립 | 일반적 해석상 가능 | ⚖️ |
 | EPSS 데이터 재배포 | 정식 라이선스 없음 + "All Rights Reserved" | ⚖️ (재배포하지 않음) |
 
