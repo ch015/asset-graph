@@ -8,6 +8,8 @@
 #   CVE  -> release tag time (cve_YYYY-MM-DD_0000Z = data as of that midnight UTC)
 # Licenses: KEV CC0 1.0; EPSS no formal license (not redistributed); CVE records under the
 # CVE Program Terms of Use (see NOTICE).
+# URLs are pinned to commits or release tags (review m-09). The EPSS file has one commit
+# (ca26ecd7, 2026-02-03 backfill); the pinned URL returned the same sha256 on 2026-11-29.
 schema: 1
 snapshots:
   - id: kev@6ff2cc19
@@ -29,9 +31,9 @@ snapshots:
     taken_at: "2025-03-31T12:55:00Z"
     file_date: 2025-03-31
     path: epss/epss_scores-2025-03-31.csv.gz
-    url: https://raw.githubusercontent.com/empiricalsec/epss_scores/main/2025/epss_scores-2025-03-31.csv.gz
+    url: https://raw.githubusercontent.com/empiricalsec/epss_scores/ca26ecd7b9b806badabd6aedffdc8c4472ce6e85/2025/epss_scores-2025-03-31.csv.gz
     sha256: 6e21e8b96ec31bd33cd911aa55c3003be152e6cc2163548f790c3edac36e9d95
-    source: {repo: empiricalsec/epss_scores, model_version: v2025.03.14}
+    source: {repo: empiricalsec/epss_scores, commit: ca26ecd7b9b806badabd6aedffdc8c4472ce6e85, model_version: v2025.03.14}
   - id: cve5@2025-04-01
     kind: cve5
     taken_at: "2025-04-01T00:00:00Z"

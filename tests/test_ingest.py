@@ -11,7 +11,7 @@ from asset_graph.ingest.epss import load_epss, model_generation
 from asset_graph.ingest.kev import load_kev
 from asset_graph.ingest.manifest import ChecksumError, load_manifest, verify
 from asset_graph.model.ids import id_sort_key, parse_vuln_id
-from conftest import FIXTURE
+from conftest import FIXTURE, ROOT
 
 
 def test_ids_numeric_order():
@@ -134,3 +134,16 @@ def test_cve5_reads_deflated_inner_zip_forward_only(tmp_path, monkeypatch):
     # only the central-directory lookups rewind (a constant); name order gave ~1 per record
     assert len(backward) <= 5
     assert [r.cve_id for r in recs] == sorted(ids, key=id_sort_key)
+
+
+def test_real_manifest_urls_are_pinned():
+    """Review m-09: every real snapshot URL names an immutable commit or release tag."""
+    import re
+
+    man = load_manifest(ROOT / "data" / "manifest.yaml")
+    for s in man.snapshots:
+        if "raw.githubusercontent.com" in s.url:
+            assert re.search(r"raw\.githubusercontent\.com/[^/]+/[^/]+/[0-9a-f]{40}/", s.url), s.url
+            assert s.source.get("commit") and s.source["commit"] in s.url, s.id
+        else:
+            assert "/releases/download/" in s.url, s.url
