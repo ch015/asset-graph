@@ -59,6 +59,9 @@ class _W:  # minimal duck-typed world for derive()
         self.instances = [("SYN-2020-0001@c@w", "SYN-2020-0001", "c", "w")]
         self.impact = impact
 
+    def lateral_pairs(self):
+        return []
+
 
 def test_new_types_create_attack_edges():
     for impact, rule in (("auth_rce", "R1"), ("client_exec", "R1")):

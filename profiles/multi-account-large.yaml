@@ -1,0 +1,40 @@
+# multi-account-large generator profile (DESIGN.md §6.2). Exploratory only (N = 30,
+# reduced K_g and M_sel, DESIGN.md §9.6). Target scale ~20,000 vulnerability instances.
+name: multi-account-large
+accounts: 20
+subnets:
+  - {name: public, workloads: 5, internet: true}
+  - {name: app, workloads: 25}
+  - {name: data, workloads: 10}
+flows: [[public, app], [app, app], [app, data]]
+cross_account_flows: [[app, app]]
+p_cross_account_flow: 0.03
+p_internet_facing: 0.5
+catalog_size: 1000
+stack_size: [4, 8]
+cves_per_component_mean: 4.0
+p_workload_identity: 0.75
+n_users: 200
+p_assume_edge: 0.02
+p_cross_account_trust: 0.002
+p_privesc_primitive: 0.03
+p_secret_on_host: 0.15
+targets_per_account: 3
+target_value: [1.0, 3.0]
+p_reads_target: 0.1
+n_leaked_keys: 5
+entry_weights: {internet: 0.7, phished_user: 0.2, leaked_key: 0.1}
+pool:
+  l1_share: 0.03
+  l2_share: 0.02
+truth:
+  model: T-A
+  beta0: -2.0
+  beta_type: {remote_code_exec: 1.0, auth_rce: 0.5, auth_bypass: 0.5, client_exec: 0.0,
+              local_privesc: 0.5, cred_disclosure: 0.0}
+  beta_y: 2.0
+  beta_kev: 2.0
+  beta_av: 0.5
+  tau: 1.0
+  tau_c: 2.0
+  tau_other: 0.5

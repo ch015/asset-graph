@@ -78,6 +78,9 @@ def derive(world, impact_of: dict[str, str]) -> AttackGraph:
                 g.add_action("R1c", [net(wid)], priv(holder), inst_id)
         elif rule == "R6":
             g.add_action("R6", [lo(wid)], hi(wid), inst_id)
+    lateral: dict[str, list[str]] = {}
+    for src, dst in world.lateral_pairs():
+        lateral.setdefault(src, []).append(dst)
     for w in world.workloads:
         # R2: run-as identity via the instance metadata service
         if w.run_as:
@@ -88,17 +91,13 @@ def derive(world, impact_of: dict[str, str]) -> AttackGraph:
         # high-privilege execution implies low-privilege execution
         g.add_action("IMPLY", [hi(w.id)], lo(w.id))
         # R8: lateral movement along allowed flows
-        for src, dst in world.flows:
-            if w.subnet != src:
-                continue
-            for w2 in world.workloads:
-                if w2.subnet == dst and w2.id != w.id:
-                    g.add_action("R8", [lo(w.id)], net(w2.id))
+        for w2 in lateral.get(w.id, ()):
+            g.add_action("R8", [lo(w.id)], net(w2))
     for ident in world.identities:
         for r in ident.can_assume:
             g.add_action("R4", [priv(ident.id)], priv(r))
         if ident.privesc and ident.kind != "admin":
-            g.add_action("R5", [priv(ident.id)], priv("role-admin"))
+            g.add_action("R5", [priv(ident.id)], priv(ident.admin))
         for t in ident.reads:
             g.add_action("R7", [priv(ident.id)], g.fact_index(f"data:{t}"))
     return g
