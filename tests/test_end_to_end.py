@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import gzip
 import json
-import shutil
 import subprocess
 import sys
 import zipfile
@@ -90,7 +89,47 @@ def test_fixture_is_reproducible(tmp_path):
         assert _payload(tmp_path / s["path"]) == _payload(FIXTURE / s["path"]), s["path"]
 
 
+def _flatten(obj):
+    if isinstance(obj, dict):
+        for v in obj.values():
+            yield from _flatten(v)
+    else:
+        yield obj
+
+
+def real_id_hits(root):
+    """Files under root whose content (decompressed, nested zips included) has "CVE-"."""
+    hits = []
+    for p in sorted(root.rglob("*")):
+        if p.is_file() and any(b"CVE-" in chunk for chunk in _flatten(_payload(p))):
+            hits.append(p.relative_to(root).as_posix())
+    return hits
+
+
 def test_fixture_has_no_real_identifiers():
-    for p in FIXTURE.rglob("*.json"):
-        assert "CVE-" not in p.read_text(encoding="utf-8")
-    assert shutil.which("git") is None or True
+    """Review m-02: compressed fixtures are scanned too, not only *.json."""
+    assert real_id_hits(FIXTURE) == []
+
+
+def test_real_id_scan_sees_inside_compressed_files(tmp_path):
+    import io
+
+    inner = io.BytesIO()
+    with zipfile.ZipFile(inner, "w") as z:
+        z.writestr("cves/CVE-2021-44228.json", b'{"cveId": "CVE-2021-44228"}')
+    with zipfile.ZipFile(tmp_path / "a.zip.zip", "w") as z:
+        z.writestr("cves.zip", inner.getvalue())
+    (tmp_path / "b.csv.gz").write_bytes(gzip.compress(b"cve,epss\nCVE-2020-0001,0.1\n"))
+    (tmp_path / "c.json").write_text('{"id": "SYN-2020-0001"}')
+    assert real_id_hits(tmp_path) == ["a.zip.zip", "b.csv.gz"]
+
+
+def test_git_commit_is_none_without_git(monkeypatch):
+    """Review m-01: replaces an always-true assertion."""
+    import asset_graph.eval.runner as runner
+
+    def no_git(*a, **k):
+        raise FileNotFoundError("git")
+
+    monkeypatch.setattr(runner.subprocess, "run", no_git)
+    assert runner._git_commit(ROOT) == {"commit": None, "dirty": None}
