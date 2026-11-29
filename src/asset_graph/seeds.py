@@ -10,7 +10,7 @@ import numpy as np
 
 # New streams are appended so existing stream indexes (and their numbers) never change.
 STREAMS = ("synth", "noise", "select", "eval", "random_baseline", "bootstrap",
-           "baseline_sensitivity", "truth")
+           "baseline_sensitivity", "truth", "labeling", "rule_mismatch")
 
 
 def stream(seed: int, name: str) -> np.random.Generator:

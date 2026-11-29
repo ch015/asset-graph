@@ -39,7 +39,8 @@ def make_environment(profile: dict, rules: dict, signals: dict[str, Signal], out
     used = sorted({cve for _, cve, _, _ in world.instances})
     impact_of = {c: signals[c].impact for c in used}
     g_base = derive(world, impact_of)
-    # Ĝ = R̂(Ŵ), G* = R*(W*) (DESIGN.md §6.1); all noise draws come from the `noise` stream
+    # Ĝ = R̂(Ŵ), G* = R*(W*) (DESIGN.md §6.1). Structural noise uses the `noise` stream and
+    # rule mismatch its own stream on R̂(W*), so G* is the same at every rho (paired sweeps)
     nrng = stream(seed, "noise")
     obs_world, noise_stats = (world, None) if noise.structural_zero else observe(
         world, noise, nrng)
@@ -50,7 +51,8 @@ def make_environment(profile: dict, rules: dict, signals: dict[str, Signal], out
     if not noise.rules_zero:
         if variants is None:
             raise ValueError("eta_hidden/eta_false need a rules variants file")
-        g, mismatch = rule_mismatch(g_base, g_obs, world, variants, noise, nrng)
+        g, mismatch = rule_mismatch(g_base, g_obs, world, variants, noise,
+                                    stream(seed, "rule_mismatch"))
         truth_rules = {**rules, **variants["hidden"]}
     truth = dict(profile["truth"])
     if truth_model:

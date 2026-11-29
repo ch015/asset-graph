@@ -89,7 +89,7 @@ def test_rule_mismatch_rates_and_direction(prep):
     hidden = {k for k in t - o}
     false = {k for k in o - t}
     assert hidden and all(k[0] in VARIANTS["hidden"] for k in hidden)
-    assert len(false) == info["false_edges_removed_from_truth"]
+    assert len(false) == info["false_edges_in_observed"]
     assert all(k[0] in VARIANTS["false_rules"] for k in false)
     # hidden edges get the variant probability family (non-vulnerability edges)
     hidden_idx = [ai for ai, a in enumerate(e.true.graph.actions) if a.rule in VARIANTS["hidden"]]
@@ -142,3 +142,11 @@ def test_hidden_edges_are_capped_by_candidates(prep):
     info = env(prep, 7, Noise(eta_hidden=0.6), prof="mid-enterprise").meta["rule_mismatch"]
     assert info["hidden_edges"] == info["hidden_candidates"]
     assert info["eta_hidden_realized"] < 0.6  # reported, not silently assumed
+
+
+def test_truth_does_not_depend_on_structural_noise(prep):
+    """A rho sweep must be paired: G* and p* are the same at every rho (DESIGN.md §7.5)."""
+    a = env(prep, 9, Noise(rho_miss=0.0, eta_hidden=0.1, eta_false=0.1))
+    b = env(prep, 9, Noise(rho_miss=0.6, rho_spur=0.2, eta_hidden=0.1, eta_false=0.1))
+    assert keys(a.true.graph) == keys(b.true.graph)
+    assert np.array_equal(a.true.p, b.true.p)

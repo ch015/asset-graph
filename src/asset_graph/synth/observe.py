@@ -13,13 +13,16 @@ Two transforms separate the defender's view from the truth:
    ranks the same instance list. rho_stale (previous epoch) is not implemented.
 
 2. `rule_mismatch(...)` makes R* differ from R̂. R_false: round(eta_false x
-   |observed attack edges|) observed edges of the rules listed in the variant
-   file are blocked in reality and removed from G*. R_hidden: hidden-rule
-   edges that the defender's rules cannot produce are added to G* until they
-   make up eta_hidden of its attack edges.
+   |attack edges of R̂(W*)|) edges of the rules listed in the variant file are
+   blocked in reality and removed from G*. R_hidden: hidden-rule edges that
+   the defender's rules cannot produce are added to G* until they make up
+   eta_hidden of its attack edges. Both are chosen on R̂(W*), the defender's
+   rules on the true structure, so G* does not depend on rho_miss / rho_spur
+   and a noise sweep stays paired (DESIGN.md §7.5).
 
 Ĝ = R̂(Ŵ) and G* = R*(W*). With all four rates at 0, Ĝ has the same structure
-as G* (v0.1 behaviour). Both transforms draw only from the `noise` stream.
+as G* (v0.1 behaviour). `observe` draws from the `noise` stream and
+`rule_mismatch` from the `rule_mismatch` stream.
 """
 
 from __future__ import annotations
@@ -193,13 +196,18 @@ def _hidden_candidates(world: World, variants: dict) -> list[tuple[str, str, str
 
 def rule_mismatch(g_true: AttackGraph, g_obs: AttackGraph, world: World, variants: dict,
                   noise: Noise, rng: np.random.Generator) -> tuple[AttackGraph, dict]:
-    """G* = (R̂ ∖ R_false) ∪ R_hidden applied to W*; returns (G*, realized counts)."""
+    """G* = (R̂ ∖ R_false) ∪ R_hidden applied to W*; returns (G*, realized counts).
+
+    g_true is R̂(W*); g_obs (Ĝ) is used only to report the realized rates in Ĝ."""
     false_rules = set(variants["false_rules"])
-    n_obs_attack = sum(a.rule in ATTACK_RULES for a in g_obs.actions)
-    eligible = [ai for ai, a in enumerate(g_obs.actions) if a.rule in false_rules]
-    n_f = min(int(round(noise.eta_false * n_obs_attack)), len(eligible))
+    n_def_attack = sum(a.rule in ATTACK_RULES for a in g_true.actions)
+    eligible = [ai for ai, a in enumerate(g_true.actions) if a.rule in false_rules]
+    n_f = min(int(round(noise.eta_false * n_def_attack)), len(eligible))
     chosen = sorted(int(j) for j in rng.choice(len(eligible), n_f, replace=False)) if n_f else []
-    false_keys = {action_key(g_obs, eligible[j]) for j in chosen}
+    false_keys = {action_key(g_true, eligible[j]) for j in chosen}
+    n_obs_attack = sum(a.rule in ATTACK_RULES for a in g_obs.actions)
+    n_obs_false = sum(action_key(g_obs, ai) in false_keys for ai, a in enumerate(g_obs.actions)
+                      if a.rule in ATTACK_RULES)
 
     keep = [ai for ai in range(len(g_true.actions)) if action_key(g_true, ai) not in false_keys]
     n_true_attack = sum(g_true.actions[ai].rule in ATTACK_RULES for ai in keep)
@@ -219,13 +227,14 @@ def rule_mismatch(g_true: AttackGraph, g_obs: AttackGraph, world: World, variant
     for j in hidden:
         rule, pre, pre_kind, post, post_kind = cands[j]
         g.add_action(rule, [g.fact(pre, pre_kind)], g.fact(post, post_kind))
-    removed_in_truth = len(g_true.actions) - len(keep)
     n_attack = n_true_attack + n_h
     info = {
-        "false_edges_chosen": n_f,
-        "false_edges_removed_from_truth": removed_in_truth,  # < chosen if a chosen edge is spurious
+        "false_edges": n_f,
+        "defender_rule_attack_edges": n_def_attack,
+        "eta_false_target_base": n_f / n_def_attack if n_def_attack else 0.0,
         "observed_attack_edges": n_obs_attack,
-        "eta_false_realized": n_f / n_obs_attack if n_obs_attack else 0.0,
+        "false_edges_in_observed": n_obs_false,  # some false edges may be missed by rho_miss
+        "eta_false_realized": n_obs_false / n_obs_attack if n_obs_attack else 0.0,
         "hidden_edges": n_h,
         "hidden_candidates": len(cands),
         "true_attack_edges": n_attack,
