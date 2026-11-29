@@ -14,7 +14,7 @@ from collections.abc import Iterator
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from asset_graph.model.ids import parse_vuln_id
+from asset_graph.model.ids import id_sort_key, parse_vuln_id
 
 _VERSION_KEYS = {"cvssV4_0": "4.0", "cvssV3_1": "3.1", "cvssV3_0": "3.0", "cvssV2_0": "2.0"}
 _VERSION_RANK = {"4.0": 4, "3.1": 3, "3.0": 2, "2.0": 1}
@@ -84,17 +84,22 @@ def summarize(record: dict) -> CveRecord:
 
 
 def _iter_json_members(zf: zipfile.ZipFile) -> Iterator[bytes]:
-    for info in sorted(zf.infolist(), key=lambda i: i.filename):
+    # Physical (header offset) order, not name order. The inner cves.zip of the
+    # real archive is deflate-compressed, so the outer member stream can only be
+    # read forward; a backward seek restarts decompression from the beginning.
+    # Name order caused one rewind per record (O(n^2), hours for ~288k records).
+    for info in sorted(zf.infolist(), key=lambda i: i.header_offset):
         name = info.filename.rsplit("/", 1)[-1]
         if name.endswith(".json") and (name.startswith("CVE-") or name.startswith("SYN-")):
             yield zf.read(info)
 
 
 def iter_records(archive: Path) -> Iterator[CveRecord]:
+    """Yield records in archive order. Use load_records for a sorted list."""
     with zipfile.ZipFile(archive) as outer:
         names = outer.namelist()
         if "cves.zip" in names:
-            # the inner member is stored, so it is seekable without loading it into memory
+            # read the (possibly deflated) inner zip as one forward stream
             with outer.open("cves.zip") as fh, zipfile.ZipFile(fh) as inner:
                 for raw in _iter_json_members(inner):
                     yield summarize(json.loads(raw))
@@ -117,7 +122,7 @@ def load_records(archive: Path, cache_dir: Path | None = None, sha256: str = "")
                     d["cwes"] = tuple(d["cwes"])
                     out.append(CveRecord(**d))
             return out
-    out = list(iter_records(archive))
+    out = sorted(iter_records(archive), key=lambda r: id_sort_key(r.cve_id))
     if cache is not None:
         cache.parent.mkdir(parents=True, exist_ok=True)
         tmp = cache.with_suffix(".tmp")

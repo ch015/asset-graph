@@ -93,3 +93,45 @@ def test_real_manifest_is_well_formed():
     assert kinds == {"kev", "epss", "cve5"}
     for s in m.snapshots:
         assert len(s.sha256) == 64 and s.url.startswith("https://")
+
+
+def _nested_cve_zip(path, ids):
+    import io
+    import json
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as inner:
+        for cid in ids:  # written in the given order, not name order
+            rec = {"cveMetadata": {"cveId": cid, "state": "PUBLISHED"}, "containers": {"cna": {}}}
+            inner.writestr(f"cves/{cid[4:8]}/{cid}.json", json.dumps(rec))
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED) as outer:
+        # the real release asset deflates cves.zip, so its stream is forward-only
+        outer.writestr(zipfile.ZipInfo("cves.zip"), buf.getvalue(), zipfile.ZIP_DEFLATED)
+
+
+def test_cve5_reads_deflated_inner_zip_forward_only(tmp_path, monkeypatch):
+    """Regression: name-order reads rewound the deflated stream once per record."""
+    import zipfile
+
+    from asset_graph.ingest.cve5 import load_records
+
+    import random
+
+    ids = [f"SYN-2020-{n:04d}" for n in range(1, 61)] + ["SYN-2020-10000"]
+    random.Random(0).shuffle(ids)
+    archive = tmp_path / "a.zip.zip"
+    _nested_cve_zip(archive, ids)
+    backward = []
+    orig = zipfile.ZipExtFile.seek
+
+    def seek(self, offset, whence=0):
+        if whence == 0 and offset < self.tell():
+            backward.append(offset)
+        return orig(self, offset, whence)
+
+    monkeypatch.setattr(zipfile.ZipExtFile, "seek", seek)
+    recs = load_records(archive)
+    # only the central-directory lookups rewind (a constant); name order gave ~1 per record
+    assert len(backward) <= 5
+    assert [r.cve_id for r in recs] == sorted(ids, key=id_sort_key)
