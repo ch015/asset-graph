@@ -1,7 +1,7 @@
 # asset-graph 설계 문서 (DESIGN.md)
 
-- 상태: **초안 v1 (독립 검토 반영, 코드 없음)**. 
-- 작성일: 2026-11-29 (v0 작성, 같은 날 v1 개정)
+- 상태: **v1.1 (독립 검토 반영 + v0.1 구현 반영)**. 구현 범위와 미구현 항목은 §15 v0.1 "구현 상태"에 있다. 이 문서의 나머지 절은 v0.2 이후를 포함한 전체 설계다. 구현된 것처럼 읽히지 않도록, 구현과 다른 곳은 그 자리에 "v0.1 구현" 메모를 붙였다.
+- 작성일: 2026-11-29 (v0 작성, 같은 날 v1 개정, 같은 날 보강과 v0.1 구현)
 - 라이선스: MIT (본 저장소의 코드와 문서. 외부 데이터와 표준은 각자의 라이선스를 따른다. §4 참조)
 
 > **사실 확인 표기 규칙**
@@ -233,10 +233,10 @@ RQ5a·b는 의도적 취약 환경을 쓰므로 **준-외적(semi-external) 타�
 |---|---|---|
 | KEV(t₀) | `cisagov/kev-data`에서 t₀ 이전 마지막 커밋의 JSON | 현재판 + `dateAdded` 필터 |
 | CVSS, CWE, 공개일 | cvelistV5의 t₀ 날짜 `*_all_CVEs_at_midnight.zip` 릴리스 자산(또는 t₀ 이전 마지막 커밋). CNA, CVE Program, CISA-ADP 컨테이너 중 **t₀ 스냅샷에 있는 것만** 쓰고 출처 컨테이너를 기록 | 현재 커밋, NVD API |
-| EPSS(t₀) | `epss_scores`의 t₀ 날짜 파일 | API의 현재 값 |
+| EPSS(t₀) | `epss_scores`에서 **score_date ≤ t₀ 00:00Z인 마지막 파일**. 실제로는 t₀−1일 파일이다. t₀ 날짜 파일은 t₀ 당일 12:55Z에 채점되어 t₀보다 늦다 ✅(`epss_scores-2025-04-01.csv.gz` 첫 줄 `score_date:2025-04-01T12:55:00Z` 직접 확인) | t₀ 날짜 파일, API의 현재 값 |
 
 - **결과 변수**: yᵥ = 1 iff (v ∉ KEV(t₀)) ∧ (v ∈ KEV(t₀+Δ))이다. KEV(t₀+Δ)는 t₀+Δ 이전 마지막 커밋의 카탈로그다. Δ 기본값은 180일이고 90일은 민감도 조건이다.
-- **삭제 처리**: (a) v ∈ KEV(t₀)였다가 t₀+Δ 전에 삭제된 경우, 관측 신호 KEV(t₀) = 1은 그대로 둔다(방어자가 실제로 본 값). 진리 모델에서는 "알려진 악용" 성분을 0으로 둔다. 이런 항목 수를 보고하고, 풀에서 뺀 민감도 조건도 함께 낸다. (b) t₀ 이후 추가되었다가 t₀+Δ 전에 삭제된 경우는 yᵥ = 0으로 두고 개수를 보고한다.
+- **삭제 처리** (v0.1 구현: (a)는 구현. (b)는 두 스냅샷만으로는 개수를 셀 수 없어 KEV 중간 커밋 조회가 필요하므로 v0.2로 미룸. (b)의 yᵥ = 0은 정의상 자동으로 성립한다): (a) v ∈ KEV(t₀)였다가 t₀+Δ 전에 삭제된 경우, 관측 신호 KEV(t₀) = 1은 그대로 둔다(방어자가 실제로 본 값). 진리 모델에서는 "알려진 악용" 성분을 0으로 둔다. 이런 항목 수를 보고하고, 풀에서 뺀 민감도 조건도 함께 낸다. (b) t₀ 이후 추가되었다가 t₀+Δ 전에 삭제된 경우는 yᵥ = 0으로 두고 개수를 보고한다.
 - **풀 자격**: v의 CVE 공개일(t₀ 스냅샷의 `datePublished`)이 t₀ 이전이어야 한다. t₀ 이후 공개된 CVE는 t₀에 관측할 수 없으므로 풀에 넣지 않는다. 그래서 t₀ 이후 KEV에 새로 오른 CVE 중 일부는 yᵥ 양성이 될 수 없다.
 - **실현 가능한 t₀ 범위**: KEV git 이력은 2025-01-27부터 있고, EPSS v4 구간은 2025-03-17에 시작한다. t₀+Δ ≤ 데이터 동결일(2026-11-29 기준)이어야 한다. 따라서 Δ = 180이면 **t₀ ∈ [2025-03-17, 2026-06-02]이고 전부 EPSS v4 구간**이다. v5(2026-06-15~)는 Δ = 90일 때만 t₀ ∈ [2026-06-15, 2026-08-31]로 가능하다. 결과 구간은 EPSS 버전 경계를 넘어도 된다. yᵥ는 KEV로 정의되고, 관측 신호는 t₀ 시점 하나의 모델 버전으로 고정되기 때문이다.
 - **반복 t₀**: 주 실험은 t₀ ∈ {2025-04-01, 2025-07-01, 2025-10-01, 2026-01-01}(Δ = 180) 4개를 쓴다. 환경 시드를 4개 t₀에 균등 배정하고, t₀를 층으로 하는 분석을 함께 보고한다.
@@ -389,6 +389,11 @@ $$R(G) = \sum_{t \in T} w_t \cdot \Pr_{s \sim \pi,\, m}\big[\text{Reach}_m(s, t)
 
 - ATT&CK ID는 주석일 뿐 평가 계산에 쓰지 않는다. 위 13개 ID(T1190, T1210, T1552, T1552.005, T1078, T1078.004, T1548.005, T1098, T1098.003, T1068, T1530, T1021, T1021.007)는 `enterprise-attack-20.1.json`에서 폐기·대체되지 않은 기법으로 확인했다 ✅. 규칙과 기법의 대응이 적절한지는 설계 판단이다.
 - R5의 구체 목록은 AWS 공식 IAM 동작 문서 기준으로 독자 작성한다(§3.3). 목록은 "예시 프로파일"이며 완전하다고 주장하지 않는다. 이 불완전성 자체가 η_hidden(§6.1)의 근거다.
+- **v0.1 구현 메모** (설계와 다른 점):
+  - 규칙 논리는 `src/asset_graph/attack/rules.py`에 Python으로 구현했다. `rules/attack-rules-v0.yaml`에는 규칙 ID, 설명, ATT&CK 주석, 비취약점 간선의 기본 확률만 둔다. Datalog 유사 YAML 규칙 해석기는 규칙 변형(`rules/variants/`, η)이 필요한 v0.2에 만든다.
+  - 사실 노드는 `entry`, `net`(네트워크 도달), `exec_low`·`exec_high`(저·고권한 실행), `priv`(신원 권한), `data`(목표)다. R1은 `exec_low`를, R6은 `exec_low` → `exec_high`를 만든다. R2(메타데이터 자격 증명)는 `exec_low`, R3(저장 자격 증명)은 `exec_high`가 필요하다. 구조 간선 `IMPLY`(`exec_high` → `exec_low`, p = 1)와 `EXPOSE`(인터넷 → 노출 워크로드, p = 1)를 추가했다.
+  - `cred_disclosure` 인스턴스는 규칙 `R1c`(네트워크 도달 + 그 호스트에 저장된 자격 증명 → 해당 신원 권한)로 쓴다. `dos_only`와 `other`는 공격 간선을 만들지 않는다.
+  - R5의 결론은 계정 관리자 역할(`role-admin`) 하나로 단순화했다. 권한(Policy/Permission)은 신원별 능력 집합(assume 가능 역할, 권한 상승 원시 동작 여부, 읽기 가능 데이터 저장소)으로 표현한다.
 
 ## 9. 실험 설계와 기준선
 
@@ -521,51 +526,58 @@ $$\text{score}_{a,b,c}(v) = \hat p_v \cdot \big(\mathbb{1}[v \in \hat V_{\text{c
 - `oracle/`은 `prioritize/` 밖에 두며 `TrueGraph`만 받는다.
 - 관측 신호 생성기 `signals.build(as_of=t₀)`는 날짜가 붙은 데이터 접근자로만 데이터를 읽는다. 접근자는 t₀보다 늦은 스냅샷을 요청받으면 예외를 던진다. **누수 검사 테스트**는 스냅샷 날짜, 레코드의 `dateUpdated`, CISA-ADP 컨테이너 날짜 중 하나라도 t₀를 넘으면 실패한다.
 
-### 10.2 디렉터리 구조 (계획)
+### 10.2 디렉터리 구조 (v0.1 구현 반영)
+
+✔ = v0.1에 있음, · = 계획(아직 없음).
 
 ```
 asset-graph/
-├── DESIGN.md  README.md  LICENSE
-├── pyproject.toml  uv.lock                # v0.1
-├── .pre-commit-config.yaml                # v0.1: 계정 ID·키 형식 문자열 차단(§13)
+├── DESIGN.md  README.md  LICENSE  NOTICE        ✔
+├── pyproject.toml  uv.lock  .python-version     ✔ 의존성 고정
+├── .pre-commit-config.yaml                      ✔ 계정 ID·키 형식 문자열 차단(§13)
+├── .github/workflows/ci.yml                     ✔ 비밀값 없는 job만
 ├── src/asset_graph/
-│   ├── model/        # 노드·간선 스키마(pydantic), TrueGraph/ObservedGraph
-│   ├── ingest/       # kev.py(git 커밋 스냅샷), epss.py, cve5.py(일일 zip), cyclonedx.py, cartography.py(v0.4)
-│   ├── signals/      # as_of 접근자, 관측 신호 생성, 누수 검사
-│   ├── synth/        # 생성기, 프로파일, 진리 모델(T-A/B/C/A-corr), 관측 노이즈, 규칙 불일치, f_on 제어
-│   ├── attack/       # 규칙 엔진(AND/OR 고정점), CVE 영향 유형 분류
-│   ├── analysis/     # 도달 가능성, 최소 절단, 중심성, 최단 비용 경로
-│   ├── prioritize/
-│   │   ├── baselines/   # B-*
-│   │   └── graph/       # G-*, G-factor, 근사 옵션(K_g, M_sel)
-│   ├── oracle/       # O-greedy, O-exact (TrueGraph 전용)
-│   ├── sim/          # 비트셋 몬테카를로 전파, CRN·스트림 관리
-│   ├── eval/         # 지표, 통계, 판정 규칙, 보고서
-│   └── cli.py        # asset-graph fetch | synth | run | report
-├── rules/            # 공격 간선 규칙 YAML, 원시 동작 프로파일, variants/(R_hidden, R_false)
-├── profiles/         # 생성기 프로파일 YAML
-├── experiments/      # E0~E5 실험 정의 YAML
-├── data/manifest.yaml  NOTICE-CVE.md   # 스냅샷 메타데이터만
-├── docs/
-│   ├── prereg/       # 사전 등록 문서, CHANGES.md
-│   ├── exposure-log.md
-│   ├── lab-runbook.md   # v0.5 랩 배포·비용 상한·파기 절차
-│   └── ...           # 스키마 문서, 규칙 작성 가이드, 영향 유형 분류표, 라벨링 가이드
-├── docker/
-└── tests/            # 결정론, 정보 흐름, 누수 검사 포함
+│   ├── model/        ✔ 그래프 스키마(dataclass), TrueGraph/ObservedGraph
+│   ├── ingest/       ✔ kev.py, epss.py, cve5.py(일일 zip), cvss.py, manifest.py(fetch)
+│   │                 · cyclonedx.py, cartography.py(v0.4)
+│   ├── signals/      ✔ as_of 접근자, 관측 신호 생성, 누수 검사
+│   ├── synth/        ✔ CVE 풀, 결과 변수, small-startup 생성기, 진리 모델 T-A
+│   │                 · 프로파일 2종, T-B/T-C/T-A-corr, 관측 노이즈, 규칙 불일치, f_on 제어
+│   ├── attack/       ✔ 규칙 엔진(R1~R8), CVE 영향 유형 분류표 v0
+│   ├── analysis/     · 최소 절단, 중심성, 최단 비용 경로 (v0.2~0.3)
+│   ├── prioritize/   ✔ baselines.py(B-random/cvss/epss/kev-cvss/combo)
+│   │                 · graph/(G-*), B-exposure, B-ssvc
+│   ├── oracle/       · O-greedy, O-exact (v0.2)
+│   ├── sim/          ✔ 비트셋 몬테카를로 전파(CRN). · select 스트림 선택용 표본(v0.2)
+│   ├── eval/         ✔ RR@k·AURRC·k_α·KM 중앙값, 실행기, 보고서. · 통계·판정 규칙(v0.2~0.3)
+│   ├── seeds.py      ✔ SeedSequence 스트림
+│   └── cli.py        ✔ asset-graph fetch | synth | run | report
+├── rules/            ✔ attack-rules-v0.yaml(메타데이터). · variants/(R_hidden, R_false)
+├── profiles/         ✔ small-startup.yaml
+├── experiments/      ✔ sample-fixture.yaml(오프라인 샘플), e1-small.yaml(v0.1 DoD, 실데이터)
+├── data/manifest.yaml                           ✔ 실데이터 스냅샷 목록과 sha256(파일은 커밋 안 함)
+├── examples/fixture/ ✔ 합성 fixture(SYN- ID), scripts/make_fixture.py로 재생성
+├── scripts/          ✔ make_fixture.py, check_secrets.py
+├── docs/             · prereg/, exposure-log.md, lab-runbook.md, 라벨링 가이드
+├── docker/           · (v0.2)
+└── tests/            ✔ 결정론, 정보 흐름, 누수 검사, fixture 재현성
 ```
+
+- CVE 재배포 표시는 `data/NOTICE-CVE.md` 대신 루트 `NOTICE`에 모았다. v0.1은 서드파티 데이터를 커밋하지 않는다.
 
 ## 11. 언어와 의존성 선택 근거
 
 | 선택 | 근거 | 라이선스 | 상태 |
 |---|---|---|---|
-| Python (3.12 이상, 정확한 버전은 v0.1에서 고정) | 보안 데이터 생태계, 통계·그래프 라이브러리, 연구자 접근성 | PSF | ⚠️ 고정 버전 미정 |
-| NumPy | 비트셋 전파(§9.6), 난수(PCG64, SeedSequence) | BSD | ⚠️ 버전 미확인 |
-| NetworkX 3.x (최신 3.7, 2026-09-21) | 기준 구현, 분석 알고리즘(절단, 중심성) | BSD-3-Clause | ✅ |
+| Python: `requires-python >=3.12,<3.15`, `.python-version` 3.12, CI는 3.12/3.13/3.14 | 보안 데이터 생태계, 통계·그래프 라이브러리, 연구자 접근성 | PSF | ✅ (v0.1 고정) |
+| NumPy `==2.5.5` | 비트셋 전파(§9.6), 난수(PCG64, SeedSequence) | BSD-3-Clause 외 허용형(PyPI `license_expression`: BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) | ✅ (v0.1 고정) |
+| PyYAML `==6.0.4` | 매니페스트·프로파일·실험 YAML | MIT | ✅ (v0.1 고정) |
+| 개발: pytest `==9.2.0`, ruff `==0.17.6`, 빌드: hatchling `==1.33.0` | 테스트, 린트, 패키징 | MIT | ✅ (v0.1 고정, `uv.lock`) |
+| NetworkX 3.x (최신 3.7, 2026-09-21) | 기준 구현, 분석 알고리즘(절단, 중심성). v0.1은 쓰지 않음(v0.2 `G-mincut`·`G-centrality`에서 추가) | BSD-3-Clause | ✅ |
 | rustworkx | 대형 그래프(RQ4) 가속 경로 | Apache-2.0 | ✅ |
 | python-igraph | **사용하지 않음** | GPL-2.0 | ✅ (배제 근거) |
-| SciPy | 통계 검정, 부트스트랩 | BSD | ⚠️ 버전 미확인 |
-| pydantic | 스키마 검증, JSON 직렬화 | MIT | ✅ |
+| SciPy | 통계 검정, 부트스트랩. v0.1은 쓰지 않음(통계는 v0.2) | BSD | ⚠️ 버전은 추가 시 고정 |
+| pydantic | 스키마 검증, JSON 직렬화. **v0.1은 쓰지 않음**: 스키마가 작아 표준 라이브러리 `dataclasses`와 명시적 검증으로 충분했다. 외부 입력(CycloneDX 등)을 받는 v0.4에 다시 검토 | MIT | ✅ |
 | cyclonedx-python-lib | SBOM 파싱 | Apache-2.0 | ✅ |
 | mitreattack-python | ATT&CK STIX 조회 | Apache-2.0 | ✅ |
 | CVSS 파서 | 직접 구현(벡터 파싱만). 점수는 데이터 값 사용. FIRST 참조 구현(BSD-2)과 대조. RedHat `cvss`(LGPL-3.0)는 선택 의존성 후보 | — | ✅ 라이선스 |
@@ -591,7 +603,7 @@ Rust 확장은 §9.6 실측 결과로 필요성이 확인될 때만 검토한다
 
 - 모든 집합·딕셔너리 순회는 정렬된 노드 ID 순서로 한다. 동점 처리는 §9.2 공통 키로 한다.
 - 부동소수점 합은 순서 고정. 병렬 실행은 환경 단위로만 나누고 결과는 시드 순으로 합친다.
-- CI: 같은 커밋에서 소형 실험을 두 번 돌려 결과 파일 해시가 같은지 검사한다.
+- CI: 같은 커밋에서 소형 실험을 두 번 돌려 결과 파일 해시가 같은지 검사한다. v0.1 구현: `experiments/sample-fixture.yaml`을 두 번 돌려 `results.json`을 `cmp`로 비교하고, `tests/test_end_to_end.py`도 같은 검사를 한다. 시간·호스트 정보는 해시 대상이 아닌 `timing.json`에 따로 둔다.
 
 ### 12.4 실행 매니페스트
 
@@ -653,6 +665,30 @@ Rust 확장은 §9.6 실측 결과로 필요성이 확인될 때만 검토한다
 - 기준선 `B-random`, `B-cvss`, `B-epss`, `B-kev-cvss`, `B-combo`.
 - 선행 연구 조사(§5), §16 미확인 항목 중 라이선스 항목 해소.
 - **DoD**: `asset-graph run experiments/e1-small.yaml` 한 번으로 기준선 예산 곡선이 나오고, 같은 커밋에서 다시 실행하면 같은 해시가 나온다. 누수 검사 테스트가 CI에서 돈다.
+
+#### v0.1 구현 상태 (2026-11-29)
+
+| 항목 | 상태 | 비고 |
+|---|---|---|
+| 그래프 스키마 v0, TrueGraph/ObservedGraph 분리, 정보 흐름 검사 테스트, pre-commit | ✔ 구현 | `tests/test_information_flow.py`(AST import 검사) |
+| `fetch`(KEV 커밋, cvelistV5 일일 zip, EPSS 일자 파일), 매니페스트, sha256 검증 | ✔ 구현 | 실데이터 4개 파일 내려받기와 체크섬 일치 확인 |
+| `signals.build(as_of)`, 누수 검사 테스트 | ✔ 구현 | |
+| CVE 풀 층화 추출, yᵥ, 삭제 처리 (a), L1/L2 분포 보고 | ✔ 구현 | 삭제 (b) 개수 보고는 v0.2(§6.3) |
+| 균등 추출 민감도 조건 | · 미구현 | v0.2 |
+| CVE 영향 유형 분류표 v0 | ✔ 구현(1인 작성) | **2인 독립 라벨링은 사람 작업이라 미완료**. 표 버전 `impact-v0`은 라벨링 결과에 따라 바뀔 수 있다 |
+| `small-startup`, 규칙 R1~R8(+R1c, IMPLY, EXPOSE), 비트셋 몬테카를로, RR@k·AURRC | ✔ 구현 | 규칙 해석기 대신 Python 구현(§8.3 메모) |
+| 진리 모델 T-A | ✔ 앞당겨 구현 | 원래 v0.2. 계수는 임시값이며 v0.2 사전 등록에서 고정 |
+| 기준선 5종 | ✔ 구현 | |
+| CI(비밀값 없는 job, 3.12/3.13/3.14, 결과 해시 비교) | ✔ 구현 | |
+| 선행 연구 체계적 조사(§5) | · 미완료 | 문헌 선정 기준 미정. v0.2 |
+| §16 라이선스 항목 | 일부 해소 | NVD 이용 약관 등 남음(§16) |
+| 여러 t₀ 반복 | · 미구현 | v0.1은 t₀ = 2025-04-01 하나 |
+
+**DoD 확인** (2026-11-29, Apple Silicon 노트북 1대, Python 3.12):
+- `asset-graph run experiments/e1-small.yaml`이 실데이터 스냅샷으로 끝까지 돈다. 환경 200개, 제외 0개. 첫 실행 22.9초(최대 메모리 약 0.58 GB), 캐시 사용 재실행 7.0초.
+- 두 번 실행한 `results.json`이 바이트 단위로 같다(sha256 `709229cb2581a4a0…`). 누수 검사 테스트는 CI에서 돈다.
+- 첫 구현에서는 이 실행이 3시간 넘게 끝나지 않았다. 원인은 cvelistV5 릴리스 안쪽 `cves.zip`이 deflate 압축이라 앞으로만 읽을 수 있는데, 레코드를 이름 순서로 읽어 레코드마다 압축 해제를 처음부터 다시 했기 때문이다(레코드 300건에 79초). 물리 순서로 읽고 결과를 ID로 정렬하도록 고쳤고 회귀 테스트를 추가했다. 이 수정 전에는 DoD를 충족하지 못했다.
+- 기준선 결과(AURRC 평균): B-cvss 0.388, B-kev-cvss 0.383, B-combo 0.273, B-epss 0.165, B-random 0.062. 임시 계수 T-A와 프로파일 하나의 결과이며 판정 근거로 쓰지 않는다(통계 검정은 v0.2).
 
 ### v0.2: 그래프 방법, 계산 실측, 사전 등록
 - `G-reach`, `G-exposure-hop`, `G-privesc`, `G-greedy`, `O-greedy`, `O-exact`.
@@ -751,7 +787,9 @@ Rust 확장은 §9.6 실측 결과로 필요성이 확인될 때만 검토한다
 | Sheyner 외 2002, EPSS 논문 서지 | DOI 10.1109/SECPRI.2002.1004377, 10.1145/3436242, 10.1093/cybsec/tyaa015, 10.1109/EuroSPW59978.2023.00027 | ✅ (Crossref) |
 | CISA SSVC 버전, CWE 라이선스·버전 | SSVC: CISA Guide(PDF), SEI 백서 v2.0, `CERTCC/SSVC` 2026.10.0, 문서 CC BY-NC 4.0. CWE: List Version 5.0, ToU 비독점·무상 라이선스 | ✅ / ⚖️ SSVC 비상업 조건 |
 | Neo4j Community 라이선스 | `neo4j/neo4j` GPL-3.0(필수 의존성 아님) | ✅ |
-| NumPy·Python 고정 버전 | v0.1 구현 때 `pyproject.toml`과 `uv.lock`에 고정한다(§11) | ⚠️ (확인 시점: v0.1 구현 커밋) |
+| NumPy·Python 고정 버전 | NumPy 2.5.5(requires-python ≥ 3.12), PyYAML 6.0.4, Python 3.12~3.14. `pyproject.toml`과 `uv.lock`에 고정 | ✅ (PyPI JSON, 2026-11-29) |
+| cvelistV5 일일 릴리스 안쪽 `cves.zip` 압축 방식 | deflate(compress_type 8), 압축 해제 크기 464,330,022바이트, 레코드 287,804개 (`2025-03-31_all_CVEs_at_midnight.zip.zip`) | ✅ (파일 직접 확인) → 읽기 순서 수정 |
+| EPSS t₀ 날짜 파일의 채점 시각 | `epss_scores-2025-04-01.csv.gz`: `score_date:2025-04-01T12:55:00Z`, 전날 파일 `2025-03-31T12:55:00Z` | ✅ (파일 직접 확인) → §6.3 규칙 갱신 |
 | CVE 풀의 CVSS 버전 비율 | t₀ = 2025-04-01: v4.0 2.0%, v3.1 28.7%, v3.0 5.0%, 결측 64.4%. 관측 가능 양성 38건 중 18건 결측 | ✅ (직접 집계) |
 | 그래프 기반 vs 점수 기반 동일 예산 비교 선행 연구 | 예비 검색으로 2편 발견(Future Internet 2026, arXiv:2611.24983). 서지는 ✅, 내용은 원문 미열람 | ⚠️ 체계적 조사는 v0.2 |
 | 클라우드 제공자 정책 | AWS: 허용 서비스 목록은 사전 승인 없이 보안 평가 가능, 금지 활동 목록 있음. 인벤토리 읽기만 하는 RQ5는 승인 대상 아님으로 판단 | ✅ 정책 원문 / ⚖️ 해석 |
