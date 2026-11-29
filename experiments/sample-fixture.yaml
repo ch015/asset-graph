@@ -1,0 +1,14 @@
+# Offline sample: synthetic fixture data only (no network). Used by README quick start and CI.
+name: sample-fixture
+data:
+  manifest: ../examples/fixture/manifest.yaml
+  data_dir: ../examples/fixture
+t0: "2025-04-01T00:00:00Z"
+delta_days: 180
+profile: ../profiles/small-startup.yaml
+rules: ../rules/attack-rules-v0.yaml
+seeds: [0, 20]          # [start, count]
+methods: [B-random, B-cvss, B-epss, B-kev-cvss, B-combo]
+budget_K: 50
+mc: {M_eval: 1000}
+alphas: [0.5, 0.9]

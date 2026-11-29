@@ -1,0 +1,16 @@
+# v0.1 DoD experiment on real point-in-time snapshots (DESIGN.md §15).
+# Needs `uv run asset-graph fetch --manifest data/manifest.yaml` first (~0.42 GB).
+name: e1-small
+data:
+  manifest: ../data/manifest.yaml
+  data_dir: ../data/raw
+  cache_dir: ../data/cache
+t0: "2025-04-01T00:00:00Z"
+delta_days: 180
+profile: ../profiles/small-startup.yaml
+rules: ../rules/attack-rules-v0.yaml
+seeds: [0, 200]         # evaluation seeds 0-199 (DESIGN.md §12.2)
+methods: [B-random, B-cvss, B-epss, B-kev-cvss, B-combo]
+budget_K: 50
+mc: {M_eval: 2000}
+alphas: [0.5, 0.9]
