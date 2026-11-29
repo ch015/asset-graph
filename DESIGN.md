@@ -1,6 +1,6 @@
 # asset-graph 설계 문서 (DESIGN.md)
 
-- 상태: **초안 v1 (독립 검토 반영, 코드 없음)**. 검토 지적과 처리 결과는 `REVIEW.md`, `REVIEW-RESPONSE.md` 참조.
+- 상태: **초안 v1 (독립 검토 반영, 코드 없음)**. 
 - 작성일: 2026-11-29 (v0 작성, 같은 날 v1 개정)
 - 라이선스: MIT (본 저장소의 코드와 문서. 외부 데이터와 표준은 각자의 라이선스를 따른다. §4 참조)
 
@@ -508,7 +508,7 @@ $$\text{score}_{a,b,c}(v) = \hat p_v \cdot \big(\mathbb{1}[v \in \hat V_{\text{c
 
 ```
 asset-graph/
-├── DESIGN.md  README.md  LICENSE  REVIEW.md  REVIEW-RESPONSE.md
+├── DESIGN.md  README.md  LICENSE
 ├── pyproject.toml  uv.lock                # v0.1
 ├── .pre-commit-config.yaml                # v0.1: 계정 ID·키 형식 문자열 차단(§13)
 ├── src/asset_graph/
