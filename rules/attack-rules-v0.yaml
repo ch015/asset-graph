@@ -18,7 +18,7 @@ rules:
     attack: []
     p: 1.0
   R1:
-    description: network reach + remote_code_exec/auth_bypass instance -> low-priv code exec
+    description: network reach + remote_code_exec/auth_rce/auth_bypass/client_exec instance -> low-priv code exec
     attack: [T1190, T1210]
     p: vuln
   R1c:

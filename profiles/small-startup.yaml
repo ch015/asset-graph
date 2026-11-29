@@ -26,7 +26,8 @@ pool:
 truth:
   model: T-A
   beta0: -2.0
-  beta_type: {remote_code_exec: 1.0, auth_bypass: 0.5, local_privesc: 0.5, cred_disclosure: 0.0}
+  beta_type: {remote_code_exec: 1.0, auth_rce: 0.5, auth_bypass: 0.5, client_exec: 0.0,
+              local_privesc: 0.5, cred_disclosure: 0.0}
   beta_y: 2.0
   beta_kev: 2.0
   beta_av: 0.5

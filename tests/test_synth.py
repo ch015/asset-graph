@@ -5,7 +5,6 @@ from pathlib import Path
 import numpy as np
 import yaml
 
-from asset_graph.attack.impact import classify
 from asset_graph.attack.rules import load_rules
 from asset_graph.model.graph import on_path_instances
 from asset_graph.seeds import stream
@@ -42,16 +41,6 @@ def test_pool_strata_and_eligibility(store):
     assert len(set(draws)) == 300
     share_l1 = sum(pool.stratum_of[c] == "L1" for c in draws) / 300
     assert 0.0 < share_l1 < 0.1
-
-
-def test_impact_rules():
-    assert classify("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", ()) == "remote_code_exec"
-    assert classify("CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H", ()) == "local_privesc"
-    assert classify("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N", ()) == "cred_disclosure"
-    assert classify("CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H", ()) == "dos_only"
-    assert classify(None, ("CWE-287",)) == "auth_bypass"
-    assert classify(None, ("CWE-79",)) == "other"
-    assert classify("CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H", ("CWE-78",)) == "other"
 
 
 def test_environment_is_deterministic_and_separated(store):

@@ -245,7 +245,7 @@ RQ5a·b는 의도적 취약 환경을 쓰므로 **준-외적(semi-external) 타�
 - **CVSS 결측** ✅(같은 스냅샷): 풀의 64.4%(175,319건)는 CNA·ADP 컨테이너에 CVSS가 없다. NVD를 쓰지 않으므로(§3.2) 이 결측은 메우지 않는다. 위 38건의 양성 중 18건도 CVSS v3.0 이상이 없다. 그래서 "CVSS 있는 CVE만 풀에 넣기"는 양성의 절반을 버린다. **규칙**: 풀에서 빼지 않는다. 점수 기반 기준선은 결측을 §9.2의 정해진 값으로 다룬다. 결측 비율을 환경마다 보고하고, "CVSS 보유 CVE만" 풀을 민감도 조건으로 함께 낸다.
 - **층화 추출 (검토 M-03)**: 균등 추출로는 환경당 양성 인스턴스가 거의 0이 되어 T-A와 T-B를 구분할 수 없다. 그래서 풀을 층으로 나눈다: L1 = KEV(t₀) 등재, L2 = yᵥ = 1, L3 = 나머지. L3는 다시 CVSS 심각도 구간 × CVE 연도(t₀ 기준 0–1년, 2–5년, 그 이상)로 나눈다. 층별 추출 가중치를 고정해서 **환경당 L1 인스턴스 비율 목표 3%, L2 목표 2%**로 맞춘다 📐. 포함 확률은 `meta.json`에 기록한다.
   - 해석: 이 비율은 실제 조직의 분포를 추정한 값이 아니라 **실험 설계상의 선택**이다. RR은 "그 환경 안에서"의 위험 감소이므로 방법 비교는 유효하다. 다만 효과 크기의 절대값은 층 비율에 의존한다. 그래서 (a) 환경당 L1·L2 인스턴스 수 분포를 보고하고, (b) 균등 추출(자연 기저율) 조건을 민감도로 함께 보고한다.
-- **CVE 영향 유형 분류**: CVSS 벡터의 AV, PR, UI와 CWE를 규칙표로 매핑해 `remote_code_exec`, `local_privesc`, `cred_disclosure`, `auth_bypass`, `dos_only`, `other`로 나눈다. 이 분류는 **휴리스틱**이다. 오분류율 측정(검토 m-12)은 이렇게 한다: (1) 분류 규칙을 먼저 동결하고, (2) 유형별 층화 표본 50건(총 300건)을 **규칙 작성자가 아닌 2인**이 독립적으로 라벨링하고, (3) Cohen's κ, 혼동행렬, Wilson 95% CI를 보고한다. 독립 라벨러 2인을 확보하지 못하면 1인 결과와 그 한계를 명시한다.
+- **CVE 영향 유형 분류**: CVSS 벡터의 AV, PR, UI와 CWE를 규칙표로 매핑해 `remote_code_exec`, `auth_rce`, `auth_bypass`, `local_privesc`, `client_exec`, `cred_disclosure`, `dos_only`, `other`로 나눈다(v0.1 분류표 `impact-v0.1`, 규칙 대응은 §8.3). 이 분류는 **휴리스틱**이다. 오분류율 측정(검토 m-12)은 이렇게 한다: (1) 분류 규칙을 먼저 동결하고, (2) 유형별 층화 표본 50건(총 300건)을 **규칙 작성자가 아닌 2인**이 독립적으로 라벨링하고, (3) Cohen's κ, 혼동행렬, Wilson 95% CI를 보고한다. 독립 라벨러 2인을 확보하지 못하면 1인 결과와 그 한계를 명시한다.
 
 ### 6.4 진리 확률 생성 (숨겨진 모델)
 
@@ -378,7 +378,7 @@ $$R(G) = \sum_{t \in T} w_t \cdot \Pr_{s \sim \pi,\, m}\big[\text{Reach}_m(s, t)
 
 | 규칙 | 전제(AND) | 결론 | ATT&CK 주석 (v20.1에서 유효 ✅) |
 |---|---|---|---|
-| R1 원격 악용 | 공격자 위치가 Workload h에 네트워크 도달 ∧ h의 VulnInstance 영향=`remote_code_exec` | 공격자가 h에서 코드 실행 | T1190 Exploit Public-Facing Application (내부 서비스면 T1210 Exploitation of Remote Services) |
+| R1 원격 악용 | 공격자 위치가 Workload h에 네트워크 도달 ∧ h의 VulnInstance 영향 ∈ {`remote_code_exec`, `auth_rce`, `auth_bypass`, `client_exec`} (v0.1 구현 메모 참조) | 공격자가 h에서 코드 실행 | T1190 Exploit Public-Facing Application (내부 서비스면 T1210 Exploitation of Remote Services) |
 | R2 실행 신원 획득 | h에서 코드 실행 ∧ h `RUNS_AS` r | 공격자가 r의 권한 보유 | T1552.005 Cloud Instance Metadata API |
 | R3 저장 자격 증명 | h에서 코드 실행 ∧ h `STORES` c ∧ c `BELONGS_TO` i | 공격자가 i의 권한 보유 | T1552 Unsecured Credentials, T1078.004 Cloud Accounts |
 | R4 역할 위임 | i의 권한 ∧ i에 assume 계열 허용 ∧ r `TRUSTS` i | r의 권한 보유 | T1548.005 Temporary Elevated Cloud Access |
@@ -392,7 +392,16 @@ $$R(G) = \sum_{t \in T} w_t \cdot \Pr_{s \sim \pi,\, m}\big[\text{Reach}_m(s, t)
 - **v0.1 구현 메모** (설계와 다른 점):
   - 규칙 논리는 `src/asset_graph/attack/rules.py`에 Python으로 구현했다. `rules/attack-rules-v0.yaml`에는 규칙 ID, 설명, ATT&CK 주석, 비취약점 간선의 기본 확률만 둔다. Datalog 유사 YAML 규칙 해석기는 규칙 변형(`rules/variants/`, η)이 필요한 v0.2에 만든다.
   - 사실 노드는 `entry`, `net`(네트워크 도달), `exec_low`·`exec_high`(저·고권한 실행), `priv`(신원 권한), `data`(목표)다. R1은 `exec_low`를, R6은 `exec_low` → `exec_high`를 만든다. R2(메타데이터 자격 증명)는 `exec_low`, R3(저장 자격 증명)은 `exec_high`가 필요하다. 구조 간선 `IMPLY`(`exec_high` → `exec_low`, p = 1)와 `EXPOSE`(인터넷 → 노출 워크로드, p = 1)를 추가했다.
-  - `cred_disclosure` 인스턴스는 규칙 `R1c`(네트워크 도달 + 그 호스트에 저장된 자격 증명 → 해당 신원 권한)로 쓴다. `dos_only`와 `other`는 공격 간선을 만들지 않는다.
+  - `cred_disclosure` 인스턴스는 규칙 `R1c`(네트워크 도달 + 그 호스트에 저장된 자격 증명 → 해당 신원 권한)로 쓴다.   - **영향 유형 → 규칙 대응** (분류표 `impact-v0.1`, `src/asset_graph/attack/rules.py`의 `VULN_IMPACT_RULE`, 테스트 `tests/test_impact.py`가 이 목록과 코드를 대조한다):
+    - `remote_code_exec` → `R1`
+    - `auth_rce` → `R1` (AV:N ∧ PR:L ∧ C:H ∧ I:H. 저권한 계정이 필요하다는 전제는 v0.1에서 별도 사실 노드로 두지 않고 진리 모델의 β_type을 낮춰서만 반영한다)
+    - `auth_bypass` → `R1` (인증 우회 뒤 코드 실행까지 간다고 가정. 위 R1 표의 전제에는 원래 `remote_code_exec`만 있었으나 구현은 처음부터 `auth_bypass`도 R1로 처리했다. 검토 m-05)
+    - `client_exec` → `R1` (AV:L ∧ 사용자 상호작용 ∧ C:H ∧ I:H, 예: 파일을 여는 순간 실행되는 취약점. 공격자가 만든 내용을 그 워크로드의 사용자나 서비스가 처리하는 경로를 네트워크 도달로 근사한다. β_type을 가장 낮게 둔다)
+    - `cred_disclosure` → `R1c`
+    - `local_privesc` → `R6` (AV:L ∧ PR ∈ {N, L} ∧ 사용자 상호작용 없음 ∧ C:H ∧ I:H)
+    - `dos_only` → 간선 없음
+    - `other` → 간선 없음 (AV:A 인접망, AV:P 물리 접근, PR:H 고권한 필요, C/I가 H가 아닌 경우, CVSS도 해당 CWE도 없는 경우)
+  - `impact-v0`(첫 구현)은 `auth_rce`와 `client_exec`가 없어 인증 후 네트워크 RCE와 사용자 상호작용형 로컬 RCE를 모두 `other`로 보냈다. 그 결과 KEV(t₀) 1,312건 중 377건(28.7%)이 간선 없는 `other`였다(검토 M-04, 직접 재측정 ✅). `impact-v0.1`에서 두 유형을 추가해 201건(15.3%)으로 줄었다(`client_exec` 121, `auth_rce` 51, `local_privesc` +7). 남은 201건은 CVSS 없음 52건, C·I가 둘 다 H가 아닌 벡터(예: AV:N/PR:N/C:L/I:L 21건), PR:H 17건 등이다. L2(t₀ 뒤 KEV 등재) 38건 중 23건이 `other`이고 그중 16건이 CVSS 없음이다. 이 남은 부분은 2인 라벨링에서 CWE 단독 규칙을 넓힐지와 함께 판단한다(§15 v0.2). 표는 2인 라벨링(§6.3) 전이므로 아직 동결하지 않는다. 라벨링 표본에는 두 새 유형을 포함한다.
   - R5의 결론은 계정 관리자 역할(`role-admin`) 하나로 단순화했다. 권한(Policy/Permission)은 신원별 능력 집합(assume 가능 역할, 권한 상승 원시 동작 여부, 읽기 가능 데이터 저장소)으로 표현한다.
 
 ## 9. 실험 설계와 기준선

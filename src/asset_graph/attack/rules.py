@@ -14,9 +14,15 @@ import yaml
 
 from asset_graph.model.graph import AttackGraph
 
+# impact type -> rule (DESIGN.md §8.3 v0.1 memo). auth_rce and client_exec use
+# R1 too: their extra precondition (a low-privilege account, a user or service
+# opening attacker content) is not a separate fact in v0.1 and is reflected only
+# in a lower truth-model beta_type.
 VULN_IMPACT_RULE = {
     "remote_code_exec": "R1",
+    "auth_rce": "R1",
     "auth_bypass": "R1",
+    "client_exec": "R1",
     "cred_disclosure": "R1c",
     "local_privesc": "R6",
 }
