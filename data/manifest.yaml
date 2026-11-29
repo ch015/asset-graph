@@ -1,0 +1,41 @@
+# Real point-in-time snapshots for t0 = 2025-04-01, delta = 180 days (DESIGN.md §6.3).
+# Files are NOT committed; `asset-graph fetch --manifest data/manifest.yaml` downloads them
+# into data/raw/ and verifies sha256. Checksums computed 2026-11-29.
+# taken_at = the time the data existed:
+#   KEV  -> commit time of the last commit touching the JSON before the cut-off
+#   EPSS -> score_date in the file comment (the t0-dated file is scored at 12:55Z on t0,
+#           after t0 00:00Z, so t0 uses the previous day's file)
+#   CVE  -> release tag time (cve_YYYY-MM-DD_0000Z = data as of that midnight UTC)
+# Licenses: KEV CC0 1.0; EPSS no formal license (not redistributed); CVE records under the
+# CVE Program Terms of Use (see NOTICE).
+schema: 1
+snapshots:
+  - id: kev@6ff2cc19
+    kind: kev
+    taken_at: "2025-03-31T18:47:50Z"
+    path: kev/kev-6ff2cc19.json
+    url: https://raw.githubusercontent.com/cisagov/kev-data/6ff2cc19002acfb5d9214f4ee9bc428640c5084a/known_exploited_vulnerabilities.json
+    sha256: 2bd90ce4ffd7398c34e3af4e2e8e437f1eda57d5858642bbb8c1ea3e1a618e11
+    source: {repo: cisagov/kev-data, commit: 6ff2cc19002acfb5d9214f4ee9bc428640c5084a, catalogVersion: "2025.03.31", count: 1312}
+  - id: kev@206dacd1
+    kind: kev
+    taken_at: "2025-09-25T16:30:15Z"
+    path: kev/kev-206dacd1.json
+    url: https://raw.githubusercontent.com/cisagov/kev-data/206dacd1bef810d5570f21d2fc2bf462a7eb8cfc/known_exploited_vulnerabilities.json
+    sha256: d9ec743b8d278bd297fd10d412818838478a3c42dc9477de55e8520efe832643
+    source: {repo: cisagov/kev-data, commit: 206dacd1bef810d5570f21d2fc2bf462a7eb8cfc, catalogVersion: "2025.09.25", count: 1417}
+  - id: epss@2025-03-31
+    kind: epss
+    taken_at: "2025-03-31T12:55:00Z"
+    file_date: 2025-03-31
+    path: epss/epss_scores-2025-03-31.csv.gz
+    url: https://raw.githubusercontent.com/empiricalsec/epss_scores/main/2025/epss_scores-2025-03-31.csv.gz
+    sha256: 6e21e8b96ec31bd33cd911aa55c3003be152e6cc2163548f790c3edac36e9d95
+    source: {repo: empiricalsec/epss_scores, model_version: v2025.03.14}
+  - id: cve5@2025-04-01
+    kind: cve5
+    taken_at: "2025-04-01T00:00:00Z"
+    path: cve5/2025-03-31_all_CVEs_at_midnight.zip.zip
+    url: https://github.com/CVEProject/cvelistV5/releases/download/cve_2025-04-01_0000Z/2025-03-31_all_CVEs_at_midnight.zip.zip
+    sha256: d88bfe1fde22a07ad6338fa8481b101d974ae8024332573455484c7b0fc69ef4
+    source: {repo: CVEProject/cvelistV5, release: cve_2025-04-01_0000Z, size: 416983796}
