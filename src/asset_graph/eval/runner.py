@@ -123,7 +123,8 @@ def prepare(exp: Experiment) -> Prepared:
     profile = yaml.safe_load(exp.rel(exp.cfg["profile"]).read_text(encoding="utf-8"))
     rules = load_rules(exp.rel(exp.cfg["rules"]))
     pool = build_pool(signals, outs, profile["pool"]["l1_share"], profile["pool"]["l2_share"],
-                      t0.year, require_cvss=bool(exp.cfg.get("pool", {}).get("require_cvss")))
+                      t0.year, require_cvss=bool(exp.cfg.get("pool", {}).get("require_cvss")),
+                      uniform=bool(exp.cfg.get("pool", {}).get("uniform")))
     variants = load_variants(exp.rel(exp.cfg["variants"])) if exp.cfg.get("variants") else None
     return Prepared(exp, store, profile, rules, signals, leak_stats, outs, pool,
                     Noise.from_cfg(exp.cfg.get("noise")), variants)
@@ -433,7 +434,9 @@ def run(exp_path: Path, out_root: Path = Path("runs"), log=print) -> Path:
         "seeds": exp.cfg["seeds"],
         "profile": prep.profile["name"],
         "truth_model": exp.cfg.get("truth_model") or prep.profile["truth"]["model"],
-        "pool_condition": "cvss_present_only" if prep.pool.require_cvss else "all",
+        "pool_condition": "+".join(
+            [c for c, on in (("cvss_present_only", prep.pool.require_cvss),
+                             ("uniform", prep.pool.uniform)) if on]) or "all",
         "noise": prep.noise.as_dict(),
         "method_params": exp.cfg.get("method_params") or {},
         "oracles": exp.cfg.get("oracles") or {},

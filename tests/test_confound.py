@@ -123,3 +123,22 @@ def test_runner_applies_cvss_present_condition(tmp_path):
     res = json.loads((run(p, tmp_path, log=lambda *_: None) / "results.json").read_text())
     assert res["config"]["pool_condition"] == "cvss_present_only"
     assert all(e["meta"]["cvss_missing_share"] == 0.0 for e in res["environments"])
+
+
+def test_uniform_pool_draws_every_cve_with_the_same_probability(store):
+    """DESIGN.md §6.3 sensitivity: uniform sampling uses the natural base rates."""
+    from asset_graph.signals import build
+    from asset_graph.synth.outcome import outcomes
+    from asset_graph.synth.pool import build_pool
+    from conftest import T0
+
+    sig = build(store, T0)
+    out = outcomes(store, T0, 180)
+    pool = build_pool(sig, out, 0.03, 0.02, 2025, uniform=True)
+    n = len(pool.stratum_of)
+    assert pool.uniform
+    assert all(abs(p - 1 / n) < 1e-12 for p in pool.per_draw_prob.values())
+    strat = build_pool(sig, out, 0.03, 0.02, 2025)
+    # the stratified pool fixes the L1 share at 3% instead of the natural share
+    assert abs(strat.per_draw_prob["L1"] * len(strat.strata["L1"]) - 0.03) < 1e-12
+    assert abs(pool.per_draw_prob["L1"] * len(pool.strata["L1"]) - 0.03) > 1e-3

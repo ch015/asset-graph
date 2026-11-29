@@ -48,6 +48,7 @@ class Pool:
     per_draw_prob: dict[str, float] = field(default_factory=dict)  # stratum -> per-CVE, one draw
     impact_of: dict[str, str] = field(default_factory=dict)  # CVE -> impact type
     require_cvss: bool = False  # "CVSS present only" condition (DESIGN.md §6.3)
+    uniform: bool = False  # uniform-sampling sensitivity condition (natural base rates, §6.3)
 
     def sizes(self) -> dict[str, int]:
         return {k: len(v) for k, v in sorted(self.strata.items())}
@@ -78,7 +79,9 @@ class Pool:
 
 
 def build_pool(signals: dict[str, Signal], out: Outcomes, l1_share: float, l2_share: float,
-               t0_year: int, require_cvss: bool = False) -> Pool:
+               t0_year: int, require_cvss: bool = False, uniform: bool = False) -> Pool:
+    """With `uniform`, l1_share and l2_share are replaced by the strata's natural shares of
+    the pool, so every draw is uniform over the pool (DESIGN.md §6.3 sensitivity)."""
     strata: dict[str, list[str]] = {}
     stratum_of: dict[str, str] = {}
     for cve in sorted(signals, key=id_sort_key):
@@ -93,8 +96,13 @@ def build_pool(signals: dict[str, Signal], out: Outcomes, l1_share: float, l2_sh
             st = f"L3:{severity_bin(s.cvss_score)}:{age_bin(id_sort_key(cve)[0], t0_year)}"
         strata.setdefault(st, []).append(cve)
         stratum_of[cve] = st
+    if uniform:
+        total = len(stratum_of)
+        l1_share = len(strata.get("L1", [])) / total if total else 0.0
+        l2_share = len(strata.get("L2", [])) / total if total else 0.0
     pool = Pool(strata, stratum_of, l1_share, l2_share,
-                impact_of={c: signals[c].impact for c in stratum_of}, require_cvss=require_cvss)
+                impact_of={c: signals[c].impact for c in stratum_of}, require_cvss=require_cvss,
+                uniform=uniform)
     n_l3 = sum(len(v) for k, v in strata.items() if k.startswith("L3"))
     l1 = l1_share if strata.get("L1") else 0.0
     l2 = l2_share if strata.get("L2") else 0.0
