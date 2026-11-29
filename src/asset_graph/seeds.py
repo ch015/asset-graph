@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import numpy as np
 
-STREAMS = ("synth", "noise", "select", "eval", "random_baseline", "bootstrap")
+# New streams are appended so existing stream indexes (and their numbers) never change.
+STREAMS = ("synth", "noise", "select", "eval", "random_baseline", "bootstrap",
+           "baseline_sensitivity", "truth")
 
 
 def stream(seed: int, name: str) -> np.random.Generator:

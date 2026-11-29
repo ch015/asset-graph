@@ -10,7 +10,8 @@ delta_days: 180
 profile: ../profiles/small-startup.yaml
 rules: ../rules/attack-rules-v0.yaml
 seeds: [0, 200]         # evaluation seeds 0-199 (DESIGN.md §12.2)
-methods: [B-random, B-cvss, B-epss, B-kev-cvss, B-combo]
+methods: [B-random, B-cvss, B-epss, B-kev-cvss, B-combo,
+          B-cvss-na-random, B-cvss-na-median]   # last two: sensitivity (review M-03)
 budget_K: 50
 mc: {M_eval: 2000}
 alphas: [0.5, 0.9]

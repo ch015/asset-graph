@@ -67,6 +67,29 @@ def make_environment(profile: dict, rules: dict, signals: dict[str, Signal], out
             if n_inst else 0.0
         ),
         "kev_deleted_cves": sum(c in out.deleted for c in used),
+        # review M-03: how much "CVSS missing" overlaps with "off-path"
+        "on_path_rate": _on_path_rate(world, signals, on_path),
+        "impact_counts": _impact_counts(world, signals),
         "f_on": len(on_path) / n_inst if n_inst else 0.0,
     }
     return Environment(seed, world, true, observed, on_path, meta)
+
+
+def _on_path_rate(world: World, signals: dict[str, Signal], on_path: frozenset[str]) -> dict:
+    present = [i for i, c, _, _ in world.instances if signals[c].cvss_score is not None]
+    missing = [i for i, c, _, _ in world.instances if signals[c].cvss_score is None]
+
+    def rate(xs):
+        return sum(i in on_path for i in xs) / len(xs) if xs else None
+
+    return {"cvss_present": rate(present), "cvss_missing": rate(missing),
+            "n_present": len(present), "n_missing": len(missing),
+            "on_path_cvss_present": sum(i in on_path for i in present),
+            "on_path_cvss_missing": sum(i in on_path for i in missing)}
+
+
+def _impact_counts(world: World, signals: dict[str, Signal]) -> dict[str, int]:
+    out: dict[str, int] = {}
+    for _, c, _, _ in world.instances:
+        out[signals[c].impact] = out.get(signals[c].impact, 0) + 1
+    return dict(sorted(out.items()))

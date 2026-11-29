@@ -45,17 +45,31 @@ class Pool:
     l1_share: float
     l2_share: float
     draw_prob: dict[str, float] = field(default_factory=dict)  # stratum -> per-draw prob
+    impact_of: dict[str, str] = field(default_factory=dict)  # CVE -> impact type
+    require_cvss: bool = False  # "CVSS present only" condition (DESIGN.md §6.3)
 
     def sizes(self) -> dict[str, int]:
         return {k: len(v) for k, v in sorted(self.strata.items())}
 
+    def impact_by_stratum(self) -> dict[str, dict[str, int]]:
+        """Impact-type counts for L1 (KEV), L2 (later KEV) and L3 (rest), review M-04."""
+        out: dict[str, dict[str, int]] = {"L1": {}, "L2": {}, "L3": {}}
+        for k, members in self.strata.items():
+            d = out[k[:2]]
+            for c in members:
+                t = self.impact_of[c]
+                d[t] = d.get(t, 0) + 1
+        return {k: dict(sorted(v.items())) for k, v in out.items()}
+
 
 def build_pool(signals: dict[str, Signal], out: Outcomes, l1_share: float, l2_share: float,
-               t0_year: int) -> Pool:
+               t0_year: int, require_cvss: bool = False) -> Pool:
     strata: dict[str, list[str]] = {}
     stratum_of: dict[str, str] = {}
     for cve in sorted(signals, key=id_sort_key):
         s = signals[cve]
+        if require_cvss and s.cvss_score is None:
+            continue
         if s.kev:
             st = "L1"
         elif cve in out.positives:
@@ -64,7 +78,8 @@ def build_pool(signals: dict[str, Signal], out: Outcomes, l1_share: float, l2_sh
             st = f"L3:{severity_bin(s.cvss_score)}:{age_bin(id_sort_key(cve)[0], t0_year)}"
         strata.setdefault(st, []).append(cve)
         stratum_of[cve] = st
-    pool = Pool(strata, stratum_of, l1_share, l2_share)
+    pool = Pool(strata, stratum_of, l1_share, l2_share,
+                impact_of={c: signals[c].impact for c in stratum_of}, require_cvss=require_cvss)
     n_l3 = sum(len(v) for k, v in strata.items() if k.startswith("L3"))
     l1 = l1_share if strata.get("L1") else 0.0
     l2 = l2_share if strata.get("L2") else 0.0

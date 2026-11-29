@@ -28,7 +28,7 @@ from asset_graph.attack.impact import IMPACT_RULES_VERSION
 from asset_graph.attack.rules import load_rules
 from asset_graph.eval.metrics import aurrc, k_alpha, km_median, rr_curve
 from asset_graph.ingest.manifest import parse_time, sha256_file
-from asset_graph.prioritize.baselines import METHODS
+from asset_graph.prioritize.baselines import METHODS, NEEDS_RNG
 from asset_graph.seeds import stream
 from asset_graph.signals import SnapshotStore, build
 from asset_graph.sim.bitset import Propagator, sample_worlds
@@ -90,7 +90,7 @@ def prepare(exp: Experiment) -> Prepared:
     profile = yaml.safe_load(exp.rel(exp.cfg["profile"]).read_text(encoding="utf-8"))
     rules = load_rules(exp.rel(exp.cfg["rules"]))
     pool = build_pool(signals, outs, profile["pool"]["l1_share"], profile["pool"]["l2_share"],
-                      t0.year)
+                      t0.year, require_cvss=bool(exp.cfg.get("pool", {}).get("require_cvss")))
     return Prepared(exp, store, profile, rules, signals, outs, pool)
 
 
@@ -117,7 +117,7 @@ def evaluate_env(prep: Prepared, env: Environment) -> dict:
         return rec
     rec["methods"] = {}
     for name in cfg["methods"]:
-        rng = stream(env.seed, "random_baseline") if name == "B-random" else None
+        rng = stream(env.seed, NEEDS_RNG[name]) if name in NEEDS_RNG else None
         ranking = METHODS[name](env.observed, rng)  # observed view only
         curve = rr_curve(prop, ranking, k_max, r0, set(env.on_path))
         top = ranking[:k_max]
@@ -192,6 +192,7 @@ def run(exp_path: Path, out_root: Path = Path("runs"), log=print) -> Path:
         "seeds": exp.cfg["seeds"],
         "profile": prep.profile["name"],
         "truth_model": prep.profile["truth"]["model"],
+        "pool_condition": "cvss_present_only" if prep.pool.require_cvss else "all",
     }
     results = {
         "asset_graph_version": asset_graph.__version__,
@@ -200,7 +201,8 @@ def run(exp_path: Path, out_root: Path = Path("runs"), log=print) -> Path:
                  "draw_prob": {k: _r(v) for k, v in sorted(prep.pool.draw_prob.items())},
                  "positives_total": len(prep.outcomes.positives),
                  "positives_in_pool": len(prep.pool.strata.get("L2", [])),
-                 "kev_deleted_total": len(prep.outcomes.deleted)},
+                 "kev_deleted_total": len(prep.outcomes.deleted),
+                 "impact_by_stratum": prep.pool.impact_by_stratum()},
         "environments": envs,
     }
     results["summary"] = summarize(results)

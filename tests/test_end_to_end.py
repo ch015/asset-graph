@@ -38,7 +38,8 @@ def test_run_twice_same_hash(tmp_path):
     assert (a / "results.json").read_bytes() == (b / "results.json").read_bytes()
     res = json.loads((a / "results.json").read_text())
     methods = {r["method"] for r in res["summary"]}
-    assert methods == {"B-random", "B-cvss", "B-epss", "B-kev-cvss", "B-combo"}
+    assert methods == {"B-random", "B-cvss", "B-epss", "B-kev-cvss", "B-combo",
+                       "B-cvss-na-random", "B-cvss-na-median"}
     for env in res["environments"]:
         for m in env.get("methods", {}).values():
             curve = m["rr_curve"]
