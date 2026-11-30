@@ -39,10 +39,12 @@ def true_probabilities(g: AttackGraph, rules: dict, truth: dict, signals: dict[s
         raise NotImplementedError(f"truth model {model} is not implemented (T-A-corr is v0.3)")
     eps: dict[str, float] = {}
     for inst in sorted(cve_of_instance):
-        e = float(rng.normal(0.0, truth["tau"]))
-        if model == "T-C":  # same draw, rescaled to tau_c
-            e = e / float(truth["tau"]) * float(truth["tau_c"])
-        eps[inst] = e
+        # one standard-normal draw per instance, scaled by the model's tau (review m-05:
+        # rescaling a N(0, tau) draw divided by tau, which fails at tau = 0).
+        # numpy's normal(0, tau) is 0 + tau * standard_normal, so T-A/T-B numbers are unchanged.
+        z = float(rng.standard_normal())
+        scale = float(truth["tau_c"]) if model == "T-C" else float(truth["tau"])
+        eps[inst] = 0.0 + scale * z
     p = np.empty(len(g.actions), dtype=np.float64)
     for ai, a in enumerate(g.actions):
         if a.vuln_instance is not None:
