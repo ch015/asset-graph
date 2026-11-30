@@ -11,10 +11,12 @@ Every method returns a full ranking of the observed instances. Shared parts:
 v0.2 implementation notes (where the design left a choice open):
 - h(v) counts actions (edges) on the shortest entry -> precondition path in Ĝ_det;
   an instance whose precondition is unreachable gets h = inf.
-- g_priv(v): from the conclusions of v's edges, the forward closure in Ĝ_det
-  (each edge assumed to work); value = number of identity-privilege facts plus
-  the summed value w_t of target data stores in it, divided by the maximum
-  over instances in the environment (0..1).
+- p̂_v in the factor score: max(EPSS, kappa * 1[KEV]) from the signals, also for
+  instances without an attack edge (review M-01).
+- g_priv(v): identities v yields on its own host (IMPLY, R2, R3, R1c), then R4/R5
+  from them; value = identities added through R4/R5 + w_t of data stores the
+  identities read (R7), divided by the environment maximum (0..1). Lateral
+  movement is not followed (review M-02; see `privesc_gain`).
 - G-centrality: action-level Brandes betweenness restricted to entry -> target
   shortest paths, with cost -ln p̂ + 1e-6 per edge (the small hop cost avoids
   zero-cost cycles when p̂ = 1). Sources are weighted by pi_s, targets by w_t.
@@ -109,100 +111,52 @@ def hop_distance(g: AttackGraph) -> dict[str, float]:
     return out
 
 
-def _closure_values(g: AttackGraph, value: np.ndarray) -> np.ndarray | None:
-    """For an OR graph (every action has one precondition): for each fact f, the sum of
-    `value` over the facts reachable from f (f included). SCC condensation + bitsets.
-    Returns None if some action has several preconditions."""
-    n = len(g.facts)
-    if any(len(a.pre) != 1 for a in g.actions):
-        return None
-    succ: list[list[int]] = [[] for _ in range(n)]
-    for a in g.actions:
-        succ[a.pre[0]].append(a.post)
-    # iterative Tarjan
-    index = [-1] * n
-    low = [0] * n
-    on = [False] * n
-    comp = [-1] * n
-    stack: list[int] = []
-    order = 0
-    n_comp = 0
-    for root in range(n):
-        if index[root] >= 0:
-            continue
-        work = [(root, 0)]
-        while work:
-            v, i = work.pop()
-            if i == 0:
-                index[v] = low[v] = order
-                order += 1
-                stack.append(v)
-                on[v] = True
-            if i < len(succ[v]):
-                work.append((v, i + 1))
-                w = succ[v][i]
-                if index[w] < 0:
-                    work.append((w, 0))
-                elif on[w]:
-                    low[v] = min(low[v], index[w])
-                continue
-            if low[v] == index[v]:
-                while True:
-                    w = stack.pop()
-                    on[w] = False
-                    comp[w] = n_comp
-                    if w == v:
-                        break
-                n_comp += 1
-            if work:
-                u = work[-1][0]
-                low[u] = min(low[u], low[v])
-    # Tarjan numbers components in reverse topological order: successors first
-    words = (n + 63) // 64
-    reach = np.zeros((n_comp, words), dtype=np.uint64)
-    members: list[list[int]] = [[] for _ in range(n_comp)]
-    for v in range(n):
-        members[comp[v]].append(v)
-    csucc: list[set[int]] = [set() for _ in range(n_comp)]
-    for v in range(n):
-        for w in succ[v]:
-            if comp[w] != comp[v]:
-                csucc[comp[v]].add(comp[w])
-    one = np.uint64(1)
-    for c in range(n_comp):
-        for v in members[c]:
-            reach[c, v >> 6] |= one << np.uint64(v & 63)
-        for d in csucc[c]:
-            reach[c] |= reach[d]
-    bits = np.unpackbits(reach.view(np.uint8), axis=1, bitorder="little")[:, :n]
-    comp_val = bits.astype(np.float64) @ value
-    return comp_val[np.array(comp)]
+LOCAL_IDENTITY_RULES = frozenset({"IMPLY", "R2", "R3", "R1c"})
+IDENTITY_RULES = frozenset({"R4", "R5"})
+READ_RULES = frozenset({"R7"})
 
 
 def privesc_gain(g: AttackGraph) -> dict[str, float]:
-    """g_priv(v) in [0, 1] (see module notes)."""
-    value = np.array([(1.0 if f.kind == "priv" else 0.0) + g.targets.get(i, 0.0)
-                      for i, f in enumerate(g.facts)], dtype=np.float64)
-    of_inst = g.actions_of_instance()
+    """g_priv(v) in [0, 1] (DESIGN.md §9.4, review M-02).
+
+    1. Identities obtained by exploiting v: from the conclusions of v's edges, follow only
+       edges on the same host (IMPLY, R2 run-as, R3 stored credentials) and R1c; collect
+       the identity-privilege facts.
+    2. Follow R4 (assume role) and R5 (privilege-escalation primitive) edges from them.
+    3. Value = number of identities added in step 2 + summed w_t of the data stores that
+       any identity from steps 1-2 can read (R7). Lateral movement (R8) and other hosts'
+       vulnerability edges are not followed; that is the reach factor's job.
+    Divided by the maximum over instances in the environment.
+    """
+    out_edges: dict[int, list[int]] = {}
+    for ai, a in enumerate(g.actions):
+        for p in a.pre:
+            out_edges.setdefault(p, []).append(ai)
+
+    def follow(start: set[int], rules: frozenset[str]) -> set[int]:
+        have = set(start)
+        stack = list(start)
+        while stack:
+            f = stack.pop()
+            for ai in out_edges.get(f, ()):
+                a = g.actions[ai]
+                if a.rule in rules and a.post not in have and all(p in have for p in a.pre):
+                    have.add(a.post)
+                    stack.append(a.post)
+        return have
+
+    cache: dict[frozenset[int], float] = {}
     raw: dict[str, float] = {}
-    fact_val = _closure_values(g, value)
-    if fact_val is not None and all(
-            len({g.actions[ai].post for ai in acts}) == 1 for acts in of_inst.values()):
-        for inst, acts in sorted(of_inst.items()):
-            raw[inst] = float(fact_val[g.actions[acts[0]].post])
-    else:  # general case: forward closure from the instance's conclusions
-        by_pre = g.actions_by_pre()
-        for inst, acts in sorted(of_inst.items()):
-            have = {g.actions[ai].post for ai in acts}
-            q = list(have)
-            while q:
-                f = q.pop()
-                for ai in by_pre[f]:
-                    a = g.actions[ai]
-                    if a.post not in have and all(p in have for p in a.pre):
-                        have.add(a.post)
-                        q.append(a.post)
-            raw[inst] = float(sum(value[f] for f in have))
+    for inst, acts in sorted(g.actions_of_instance().items()):
+        local = follow({g.actions[ai].post for ai in acts}, LOCAL_IDENTITY_RULES)
+        start = frozenset(f for f in local if g.facts[f].kind == "priv")
+        if start not in cache:
+            idents = follow(set(start), IDENTITY_RULES)
+            reads = {g.actions[ai].post for f in idents for ai in out_edges.get(f, ())
+                     if g.actions[ai].rule in READ_RULES}
+            cache[start] = (len(idents - start)
+                            + sum(g.targets.get(t, 0.0) for t in reads))
+        raw[inst] = cache[start]
     top = max(raw.values(), default=0.0)
     return {i: (v / top if top > 0 else 0.0) for i, v in raw.items()}
 
@@ -229,12 +183,14 @@ def g_exposure_hop(obs: ObservedGraph, rng=None) -> list[str]:
 
 def factor_score(obs: ObservedGraph, a: int, b: int, c: int, kappa: float = KAPPA
                  ) -> dict[str, float]:
-    """score_{a,b,c}(v) of §9.4. p̂_v is the max over v's edges."""
-    ph = p_hat(obs, kappa)
-    pv: dict[str, float] = {}
-    for ai, act in enumerate(obs.graph.actions):
-        if act.vuln_instance is not None:
-            pv[act.vuln_instance] = max(pv.get(act.vuln_instance, 0.0), float(ph[ai]))
+    """score_{a,b,c}(v) of §9.4.
+
+    p̂_v = max(EPSS_v, kappa * 1[KEV_v]) comes from v's t0 signals only, so it is defined
+    for instances without any attack edge in Ĝ (review M-01: deriving it from edges put a
+    graph filter into the (0,0,0) "p̂ only" baseline cell).
+    """
+    pv = {v.instance_id: min(1.0, max(v.signal.epss or 0.0, kappa * float(v.signal.kev)))
+          for v in obs.vulns}
     crit = on_path_instances(obs.graph) if a else set()
     gp = privesc_gain(obs.graph) if b else {}
     h = hop_distance(obs.graph) if c else {}
