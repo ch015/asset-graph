@@ -16,6 +16,7 @@ All functions are pure; randomness comes from the caller's generator (the
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Sequence
 
 import numpy as np
@@ -79,13 +80,30 @@ def bca_ci(d: Sequence[float], rng: np.random.Generator, n_resamples: int = 10_0
     return float(res.confidence_interval.low), float(res.confidence_interval.high)
 
 
+def percentile_hl_ci(d: Sequence[float], rng: np.random.Generator, n_resamples: int = 10_000
+                     ) -> tuple[float, float]:
+    """Percentile bootstrap 95% CI of the HL estimate; used when BCa is undefined."""
+    x = np.asarray(d, dtype=np.float64)
+    idx = rng.integers(0, len(x), size=(n_resamples, len(x)))
+    hl = np.concatenate([_hl_vec(x[idx[i:i + 100]]) for i in range(0, n_resamples, 100)])
+    return float(np.quantile(hl, 0.025)), float(np.quantile(hl, 0.975))
+
+
 def paired_summary(a: Sequence[float], b: Sequence[float], rng: np.random.Generator,
                    n_resamples: int = 10_000) -> dict:
     d = np.asarray(a, dtype=np.float64) - np.asarray(b, dtype=np.float64)
-    lo, hi = bca_ci(d, rng, n_resamples)
-    return {"n": len(d), "mean_diff": float(d.mean()), "hl": hodges_lehmann(d),
-            "bca95": [lo, hi], "cliffs_delta": cliffs_delta(a, b),
-            "wilcoxon_p_greater": wilcoxon_greater(d)}
+    with np.errstate(invalid="ignore", divide="ignore"), warnings.catch_warnings():
+        # the NaN case is handled below; scipy's warning about it is expected
+        warnings.simplefilter("ignore", sps.DegenerateDataWarning)
+        lo, hi = bca_ci(d, rng, n_resamples)
+    out = {"n": len(d), "mean_diff": float(d.mean()), "hl": hodges_lehmann(d),
+           "bca95": [lo, hi], "cliffs_delta": cliffs_delta(a, b),
+           "wilcoxon_p_greater": wilcoxon_greater(d)}
+    if not (np.isfinite(lo) and np.isfinite(hi)):
+        # BCa needs a non-degenerate jackknife; with mostly tied differences it is NaN
+        out["bca95"] = list(percentile_hl_ci(d, rng, n_resamples))
+        out["ci_method"] = "percentile (BCa undefined: near-constant differences)"
+    return out
 
 
 def h1_test(a: Sequence[float], b: Sequence[float], margin: float = 0.10,

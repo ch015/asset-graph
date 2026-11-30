@@ -90,7 +90,9 @@ def render(run_dir: Path) -> str:
 
 
 def _ci(x) -> str:
-    return f"[{x[0]:.4f}, {x[1]:.4f}]"
+    def one(v):
+        return f"{v:.4f}" if isinstance(v, int | float) else str(v)
+    return f"[{one(x[0])}, {one(x[1])}]"
 
 
 def _stats_lines(stats: dict) -> list[str]:
@@ -121,7 +123,8 @@ def _stats_lines(stats: dict) -> list[str]:
         out.append(f"  H3-form factor effects (AURRC): {eff} -> rule outcome: {h3['decision']}")
     out.append("  paired AURRC differences (HL, BCa95, Cliff's delta):")
     for k, v in stats["paired_aurrc"].items():
-        out.append(f"    {k}: {v['hl']:.4f} {_ci(v['bca95'])} delta={v['cliffs_delta']:.3f}")
+        note = " (percentile CI)" if "ci_method" in v else ""
+        out.append(f"    {k}: {v['hl']:.4f} {_ci(v['bca95'])}{note} delta={v['cliffs_delta']:.3f}")
     return out
 
 
