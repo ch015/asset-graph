@@ -66,9 +66,9 @@ RQ5a·b는 의도적 취약 환경을 쓰므로 **준-외적(semi-external) 타�
 
 ### 2.4 사전 등록 절차
 
-- v0.2 예비 실험 **전에** `docs/prereg/` 아래에 가설, 판정 규칙, 기준 조건, 지표 수식, N, β, 시드 범위, 규칙 집합 해시를 기록한다. 이것을 서명된 git 태그(`prereg-v1`)로 고정하고, 가능하면 OSF에도 등록한다. COS는 OSF 사전 등록을 공개 서비스로 운영한다 ✅(cos.io/initiatives/prereg). 자유 형식(open-ended) 템플릿과 무료 여부는 2차 출처로만 확인했다 ⚠️. v0.2 사전 등록 직전에 osf.io/registries에서 확인한다. 주 수단은 서명 태그이므로 OSF를 쓸 수 없어도 절차는 그대로다.
+- 확증 실험 **전에** `docs/prereg/` 아래에 가설, 판정 규칙, 기준 조건, 지표 수식, N, β, 시드 범위, 규칙 집합 해시를 기록한다. 이것을 서명된 git 태그(`prereg-v1`)로 고정하고, 가능하면 OSF에도 등록한다. COS는 OSF 사전 등록을 공개 서비스로 운영한다 ✅(cos.io/initiatives/prereg). 자유 형식(open-ended) 템플릿과 무료 여부는 2차 출처로만 확인했다 ⚠️. v0.2 사전 등록 직전에 osf.io/registries에서 확인한다. 주 수단은 서명 태그이므로 OSF를 쓸 수 없어도 절차는 그대로다. 예비 실험(§7.7, 시드 2000~2029)은 검정력과 N을 정하는 단계이므로 사전 등록 **전에** 돌린다(검토 m-03에 따라 "예비 실험 전에"에서 고침).
 - 모든 보고서에는 사전 등록 태그의 커밋 해시를 넣는다. 이후 변경은 `CHANGES.md`에 기록하고 "사전 등록 후 변경"으로 표시한다.
-- **v0.2 구현 메모**: 사전 등록 **초안**은 `docs/prereg/prereg-v1.md`, 변경 기록은 `docs/prereg/CHANGES.md`에 있다. 서명 태그 `prereg-v1`은 만들지 않았다. 서명은 저장소 소유자의 키로 소유자가 해야 하고, 초안의 기준 조건·β·N을 소유자가 검토해야 하기 때문이다. OSF 등록도 하지 않았다. 확증 실행 파일 `experiments/confirm-mid.yaml`(H1·H3)과 `confirm-mid-sweep.yaml`(H4)은 정의만 했고 돌리지 않았다. 실행기는 `stats.label: confirmatory`인 실험을 `prereg-v1` 태그가 HEAD의 조상이 아니면 거부한다(`tests/test_sweep.py`). 예비 실험(시드 2000~2029)은 사전 등록 전에 허용된 실행이므로 돌렸다(§15 v0.2).
+- **v0.2 구현 메모**: 사전 등록 **초안**은 `docs/prereg/prereg-v1.md`, 변경 기록은 `docs/prereg/CHANGES.md`에 있다. 서명 태그 `prereg-v1`은 만들지 않았다. 서명은 저장소 소유자의 키로 소유자가 해야 하고, 초안의 기준 조건·β·N을 소유자가 검토해야 하기 때문이다. OSF 등록도 하지 않았다. 확증 실행 파일 `experiments/confirm-mid.yaml`(H1·H3)과 `confirm-mid-sweep.yaml`(H4)은 정의만 했고 돌리지 않았다. 실행기는 `stats.label: confirmatory`인 실험을 다음 중 하나라도 어기면 거부한다(구현 검토 v0.2 m-02, `tests/test_review_v02.py`): `prereg-v1` 태그가 HEAD의 조상이다, `git verify-tag`가 서명을 받아들인다(서명 없는 태그는 실패), `docs/prereg/prereg-v1.sha256`에 적힌 파일의 sha256이 그대로다. 예비 실험(시드 2000~2029)은 사전 등록 전에 허용된 실행이므로 돌렸다(§15 v0.2).
 
 ## 3. 범위와 비범위
 

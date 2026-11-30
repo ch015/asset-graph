@@ -1,7 +1,8 @@
 # Rule-mismatch variants v0 (DESIGN.md §6.1, §6.6): R* = (R̂ ∖ R_false) ∪ R_hidden.
 # The defender's rules R̂ are rules/attack-rules-v0.yaml. Hidden rules exist only in
 # the truth; false rules are defender rules whose edges reality blocks. Which edges
-# are hidden or false is drawn per environment from the `noise` stream at the rates
+# are hidden or false is chosen per environment on R̂(W*) from the `rule_mismatch` stream
+# (not the `noise` stream, so G* stays fixed across a rho sweep) at the rates
 # eta_hidden / eta_false set in the experiment file. Probabilities are design choices.
 version: variants-v0
 hidden:

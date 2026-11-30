@@ -381,20 +381,53 @@ def _size_summary(sizes: list[dict]) -> dict:
 PREREG_TAG = "prereg-v1"
 
 
+PREREG_HASHES = Path("docs") / "prereg" / "prereg-v1.sha256"
+
+
 def require_prereg(exp: Experiment, repo: Path) -> dict | None:
-    """A run labelled confirmatory needs the pre-registration tag in HEAD's history (§2.4)."""
+    """A run labelled confirmatory needs a verified pre-registration (DESIGN.md §2.4).
+
+    Checks, in order (review m-02): tag `prereg-v1` exists and is an ancestor of HEAD;
+    `git verify-tag` accepts its signature (an unsigned or lightweight tag fails); every
+    file listed in docs/prereg/prereg-v1.sha256 still has the registered sha256.
+    """
     if (exp.cfg.get("stats") or {}).get("label") != "confirmatory":
         return None
+    name = exp.path.name
+
+    def git(*args):
+        return subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True,
+                              check=True)
+
     try:
-        tag = subprocess.run(["git", "rev-list", "-n", "1", PREREG_TAG], cwd=repo,
-                             capture_output=True, text=True, check=True).stdout.strip()
-        subprocess.run(["git", "merge-base", "--is-ancestor", tag, "HEAD"], cwd=repo,
-                       capture_output=True, check=True)
+        tag = git("rev-list", "-n", "1", PREREG_TAG).stdout.strip()
+        git("merge-base", "--is-ancestor", tag, "HEAD")
     except (OSError, subprocess.CalledProcessError) as e:
         raise RuntimeError(
-            f"{exp.path.name} is labelled confirmatory, but tag {PREREG_TAG} is missing or not "
+            f"{name} is labelled confirmatory, but tag {PREREG_TAG} is missing or not "
             "an ancestor of HEAD; pre-register first (docs/prereg/)") from e
-    return {"tag": PREREG_TAG, "commit": tag}
+    try:
+        git("verify-tag", PREREG_TAG)
+    except (OSError, subprocess.CalledProcessError) as e:
+        raise RuntimeError(
+            f"{name}: tag {PREREG_TAG} is not a signed tag that git verify-tag accepts; "
+            "DESIGN.md §2.4 requires a signed tag") from e
+    hash_file = Path(repo) / PREREG_HASHES
+    if not hash_file.exists():
+        raise RuntimeError(f"{name}: {PREREG_HASHES} is missing")
+    bad = []
+    n = 0
+    for line in hash_file.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        digest, rel = line.split("  ", 1)
+        n += 1
+        f = Path(repo) / rel
+        if not f.exists() or sha256_file(f) != digest:
+            bad.append(rel)
+    if bad:
+        raise RuntimeError(f"{name}: pre-registered files changed since the tag: {bad}")
+    return {"tag": PREREG_TAG, "commit": tag, "hashes_checked": n}
 
 
 def run(exp_path: Path, out_root: Path = Path("runs"), log=print) -> Path:

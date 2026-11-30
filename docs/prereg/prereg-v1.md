@@ -47,14 +47,14 @@ DESIGN.md §7.1(R), §7.2(RR@k, AURRC), §7.5(D(ρ), ρ\*), §9.4(요인 효과)
 | 파일 | sha256 |
 |---|---|
 | `rules/attack-rules-v0.yaml` | `d772944fc947845f64fe5b85a886dece7190912e6179e4723d7af8fef860c77b` |
-| `rules/variants/variants-v0.yaml` | `9e4c51cdff1c66abea6dddc7ca6f311f7921e9cd2e50dbcb4f90997e3e4844c7` |
+| `rules/variants/variants-v0.yaml` | `e92b45bca921f56dc0df7fc0d9daf536c1a03fac43232fee3f833457f7479459` |
 | `profiles/mid-enterprise.yaml` | `0d333abe29bd782911fe66aa56fff7d437b46fd6c110138235c66242def4a727` |
 | `experiments/confirm-mid.yaml` | `45c06c2a4fc85427cce66abb7a15cb00da5a69dda2420ea0666e4e0841c2d260` |
 | `experiments/confirm-mid-sweep.yaml` | `3182e918749742ddcc638d1416edb45d43d69cb5530410b83875a0453b97edd2` |
 | `data/manifest.yaml` | `f1eea4ddf6f6fa7569591cc823c4f0753bfc40844613d47b9dcb1ac99611edce` |
 | `src/asset_graph/attack/impact.py` | `c2edf1bcf9b1edb81e9c627a3bb1d36701bba49f3e1c4074438f731d2348be1f` |
 
-태그를 만들 때는 `shasum -a 256 <파일>`로 다시 계산해 이 표를 갱신하고, 태그가 가리키는 커밋 해시를 함께 적는다.
+같은 목록이 기계가 읽는 형식으로 `docs/prereg/prereg-v1.sha256`에 있다. 확증 실행 전에 실행기가 이 파일의 해시를 현재 파일과 대조한다(구현 검토 v0.2 m-02). 태그를 만들 때는 `shasum -a 256 <파일들> > docs/prereg/prereg-v1.sha256`으로 다시 만들고 이 표를 같이 고친 뒤, 태그가 가리키는 커밋 해시를 함께 적는다.
 
 ## 6. 검정력 (예비 실험)
 
@@ -76,5 +76,5 @@ DESIGN.md §7.1(R), §7.2(RR@k, AURRC), §7.5(D(ρ), ρ\*), §9.4(요인 효과)
 1. `CHANGES.md`의 C1~C10을 정하고, 그 결정을 이 문서에 반영한다.
 2. 필요하면 N을 늘린다(§6).
 3. §5의 해시를 다시 계산한다.
-4. 서명 태그를 만든다: `git tag -s prereg-v1 -m "pre-registration v1"`(소유자의 서명 키). 원하면 OSF에도 올린다(자유 형식 템플릿 여부는 미확인 ⚠️, DESIGN.md §2.4).
+4. 서명 태그를 만든다: `git tag -s prereg-v1 -m "pre-registration v1"`(소유자의 서명 키). 실행기는 `git verify-tag prereg-v1`이 통과해야 확증 실행을 시작하므로, 서명 검증 설정(GPG 공개 키 또는 SSH `gpg.ssh.allowedSignersFile`)이 실행 기기에 있어야 한다. 원하면 OSF에도 올린다(자유 형식 템플릿 여부는 미확인 ⚠️, DESIGN.md §2.4).
 5. 그 뒤에만 `uv run asset-graph run experiments/confirm-mid.yaml`과 `uv run asset-graph sweep experiments/confirm-mid-sweep.yaml`을 실행한다. 결과 보고서에 태그 커밋을 넣는다(실행 매니페스트의 `prereg`).
