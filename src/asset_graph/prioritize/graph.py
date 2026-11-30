@@ -277,21 +277,37 @@ def g_centrality(obs: ObservedGraph, rng=None, kappa: float = KAPPA) -> list[str
     return sorted(order, key=lambda i: (-score.get(i, 0.0), rank[i]))
 
 
-def _augment(u: int, f: float, sink: int, level: list[int], it: list[int],
+def _augment(src: int, f: float, sink: int, level: list[int], it: list[int],
              head: list[list[int]], to: list[int], cap: list[float]) -> float:
-    if u == sink:
-        return f
-    while it[u] < len(head[u]):
-        e = head[u][it[u]]
-        v = to[e]
-        if cap[e] > 1e-12 and level[v] == level[u] + 1:
-            got = _augment(v, min(f, cap[e]), sink, level, it, head, to, cap)
-            if got > 0:
-                cap[e] -= got
-                cap[e ^ 1] += got
-                return got
+    """One blocking-flow augmenting path, iterative (review m-06: the recursive version
+    hit Python's recursion limit on level graphs deeper than ~1,000)."""
+    path: list[int] = []  # edge ids from src
+    u = src
+    while True:
+        if u == sink:
+            pushed = min([f] + [cap[e] for e in path])
+            for e in path:
+                cap[e] -= pushed
+                cap[e ^ 1] += pushed
+            return pushed
+        advanced = False
+        while it[u] < len(head[u]):
+            e = head[u][it[u]]
+            v = to[e]
+            if cap[e] > 1e-12 and level[v] == level[u] + 1:
+                path.append(e)
+                u = v
+                advanced = True
+                break
+            it[u] += 1
+        if advanced:
+            continue
+        if not path:
+            return 0.0
+        level[u] = -1  # dead end: never enter u again in this phase
+        e = path.pop()
+        u = to[e ^ 1]
         it[u] += 1
-    return 0.0
 
 
 def _min_cut(n: int, edges: list[tuple[int, int, float, int]], src: int, sink: int
