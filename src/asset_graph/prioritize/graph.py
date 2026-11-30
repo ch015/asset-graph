@@ -224,8 +224,14 @@ def g_privesc(obs: ObservedGraph, rng=None, kappa: float = KAPPA) -> list[str]:
 
 
 def g_centrality(obs: ObservedGraph, rng=None, kappa: float = KAPPA) -> list[str]:
-    g = obs.graph
     order, rank = _combo_rank(obs)
+    score = centrality_scores(obs, kappa)
+    return sorted(order, key=lambda i: (-score.get(i, 0.0), rank[i]))
+
+
+def centrality_scores(obs: ObservedGraph, kappa: float = KAPPA) -> dict[str, float]:
+    """Per-instance pi_s- and w_t-weighted shortest-path betweenness (see module notes)."""
+    g = obs.graph
     ph = p_hat(obs, kappa)
     cost = [(-math.log(p) + 1e-6) if p > 0 else INF for p in ph]
     by_pre = g.actions_by_pre()
@@ -274,7 +280,9 @@ def g_centrality(obs: ObservedGraph, rng=None, kappa: float = KAPPA) -> list[str
     for ai, a in enumerate(g.actions):
         if a.vuln_instance is not None:
             score[a.vuln_instance] = score.get(a.vuln_instance, 0.0) + float(credit[ai])
-    return sorted(order, key=lambda i: (-score.get(i, 0.0), rank[i]))
+    for v in obs.vulns:
+        score.setdefault(v.instance_id, 0.0)
+    return score
 
 
 def _augment(src: int, f: float, sink: int, level: list[int], it: list[int],
