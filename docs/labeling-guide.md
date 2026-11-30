@@ -19,6 +19,7 @@ DESIGN.md §6.3(검토 m-12). CVE 영향 유형 분류표 `impact-v0.1`(`src/ass
    uv run asset-graph label-score --key runs/labeling/labeling-key.csv --rater-a a.csv --rater-b b.csv
    ```
    라벨러 간 Cohen's κ, 라벨러별·유형별 규칙 일치율과 Wilson 95% 구간, 혼동행렬을 JSON으로 낸다.
+   - **무엇을 추정하나 (검토 m-08)**: 표본은 규칙 유형마다 같은 수(최대 50)를 뽑는다. 그래서 유형별 일치율은 "규칙이 t라고 한 것 중 라벨러도 t라고 한 비율", 곧 유형 t에 대한 규칙의 **정밀도(precision)**다. 재현율(실제 t 중 규칙이 t라고 한 비율)은 이 표본으로 바로 낼 수 없다. 전체 오분류율은 유형 t의 모집단 비율 πₜ(`labeling-key.csv`의 `rule_type_population` / 합)로 가중한 Σₜ πₜ(1 − 정밀도ₜ)이며, `label-score`가 라벨러별 `weighted_error_rater_a`·`_b`로 낸다.
 5. **보고**: κ, 유형별 일치율과 구간, 혼동행렬, 라벨러 수, 표본 시드, 분류표 버전을 DESIGN.md §16과 결과 보고서에 남긴다. 결과에 따라 분류표를 고치면 버전을 올리고(`impact-v0.2`), 이전 버전 결과를 보존한다.
 
 ## 유형 정의 (라벨러용)

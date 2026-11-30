@@ -7,12 +7,18 @@ writes two files:
 - labeling-form.csv: what raters see. CVE id, a link to the public record, the
   t0 CVSS vector and CWEs, and an empty `label` column. The rule's type is NOT
   in this file so raters are blind to it.
-- labeling-key.csv:  sample id -> the rule's type (`impact-v0.1`). Keep it away
-  from the raters until both forms are filled in.
+- labeling-key.csv:  sample id -> the rule's type (`impact-v0.1`) and how many
+  CVEs of the experiment's t0 signals the rule put in that type
+  (`rule_type_population`). Keep it away from the raters until both forms are
+  filled in.
 
 `asset-graph label-score` reads the key and two filled forms and reports
 Cohen's kappa between the raters, each rater's agreement with the rule per type
-with a Wilson 95% interval, and the confusion matrices. No labels are produced
+with a Wilson 95% interval, and the confusion matrices. Because the sample has
+the same size per rule type, the per-type agreement is the rule's *precision*
+for that type. The overall misclassification rate is estimated by weighting
+each type's disagreement by its population share (`weighted_error_<rater>`,
+review m-08). No labels are produced
 by code; until two people who did not write the rules fill in the forms, the
 misclassification rate stays unmeasured.
 """
@@ -50,6 +56,9 @@ def draw_sample(signals: dict[str, Signal], per_type: int, seed: int) -> list[tu
 
 def write_forms(signals: dict[str, Signal], sample: list[tuple[str, str]], out: Path) -> None:
     out.mkdir(parents=True, exist_ok=True)
+    population = {t: 0 for t in IMPACT_TYPES}
+    for s in signals.values():
+        population[s.impact] += 1
     with open(out / FORM, "w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
         w.writerow(["sample_id", "cve_id", "record_url", "cvss_version", "cvss_vector", "cwes",
@@ -60,9 +69,9 @@ def write_forms(signals: dict[str, Signal], sample: list[tuple[str, str]], out: 
                         s.cvss_version or "", s.cvss_vector or "", " ".join(s.cwes), "", ""])
     with open(out / KEY, "w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
-        w.writerow(["sample_id", "cve_id", "rule_type", "rules_version"])
+        w.writerow(["sample_id", "cve_id", "rule_type", "rules_version", "rule_type_population"])
         for k, (cve, t) in enumerate(sample):
-            w.writerow([f"S{k:04d}", cve, t, IMPACT_RULES_VERSION])
+            w.writerow([f"S{k:04d}", cve, t, IMPACT_RULES_VERSION, population[t]])
 
 
 def _read(path: Path, col: str) -> dict[str, str]:
@@ -97,6 +106,8 @@ def confusion(truth: list[str], pred: list[str]) -> dict[str, dict[str, int]]:
 
 def score(key_path: Path, rater_a: Path, rater_b: Path) -> dict:
     key = _read(key_path, "rule_type")
+    pop_by_id = _read(key_path, "rule_type_population")
+    population = {key[i]: int(pop_by_id[i]) for i in key}
     la, lb = _read(rater_a, "label"), _read(rater_b, "label")
     ids = sorted(key)
     missing = [i for i in ids if not la.get(i) or not lb.get(i)]
@@ -119,4 +130,12 @@ def score(key_path: Path, rater_a: Path, rater_b: Path) -> dict:
             out[f"agreement_{name}"][t] = {"n": len(idx), "agree": k,
                                            "wilson95": list(wilson(k, len(idx)))}
         out[f"confusion_rule_vs_{name}"] = confusion(rule, lab)
+        # population-weighted misclassification rate of the rule (types weighted by share)
+        total = sum(population.values())
+        err = 0.0
+        for t, v in out[f"agreement_{name}"].items():
+            if v["n"]:
+                err += population[t] / total * (1 - v["agree"] / v["n"])
+        out[f"weighted_error_{name}"] = err
+    out["population"] = dict(sorted(population.items()))
     return out
