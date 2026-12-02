@@ -5,7 +5,12 @@ Safety rules, enforced here and by tests:
   without a shell;
 - Secrets are never requested (`RESOURCES` has no secrets; a test checks this). Workloads'
   Secret *references* come from the Pod specs;
-- the kubeconfig context is used as given; nothing is written to the cluster.
+- the kubeconfig context is used as given; nothing is written to the cluster;
+- the guard checks the command line itself (verb and no `--raw`), not a label;
+- the output drops what may hold plain-text credentials and is not used: `env[].value`
+  (replaced by a marker; `valueFrom` references are kept), the
+  `kubectl.kubernetes.io/last-applied-configuration` annotation and `managedFields`
+  (review v0.3 m-07). Treat the file as sensitive anyway: it lists your workloads.
 
 Validated against a local kind cluster only (README "실사용 검증"); not run against a
 remote or production cluster by the authors.
@@ -30,6 +35,8 @@ RESOURCES = (
 )
 OPTIONAL = ("httproutes.gateway.networking.k8s.io",)
 ALLOWED_VERBS = frozenset({"get", "version"})
+REDACTED = "(removed by asset-graph collect-k8s)"
+_DROP_ANNOTATIONS = ("kubectl.kubernetes.io/last-applied-configuration",)
 
 
 def _kubectl_base(kubectl: str, kubeconfig: str | None, context: str | None) -> list[str]:
@@ -44,10 +51,50 @@ def _kubectl_base(kubectl: str, kubeconfig: str | None, context: str | None) -> 
     return base
 
 
+def _verb_of(argv: list[str]) -> str | None:
+    """The kubectl subcommand: the first argument after the global flags we pass."""
+    i = 1
+    while i < len(argv):
+        a = argv[i]
+        if a in ("--kubeconfig", "--context"):
+            i += 2
+            continue
+        if a.startswith("-"):
+            return None  # a flag before the verb is never something we pass
+        return a
+    return None
+
+
 def _run(argv: list[str], verb: str, timeout: float) -> subprocess.CompletedProcess:
-    if verb not in ALLOWED_VERBS:
-        raise ValueError(f"refusing kubectl verb {verb!r}")
+    actual = _verb_of(argv)
+    if verb not in ALLOWED_VERBS or actual != verb or any(a.startswith("--raw") for a in argv):
+        raise ValueError(f"refusing kubectl command line {argv[1:]!r} (allowed verbs: "
+                         f"{sorted(ALLOWED_VERBS)})")
     return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False)
+
+
+def _scrub(o):
+    """Remove plain-text values that are never used (see module docstring)."""
+    if isinstance(o, list):
+        for x in o:
+            _scrub(x)
+    elif isinstance(o, dict):
+        md = o.get("metadata")
+        if isinstance(md, dict):
+            md.pop("managedFields", None)
+            ann = md.get("annotations")
+            if isinstance(ann, dict):
+                for k in _DROP_ANNOTATIONS:
+                    ann.pop(k, None)
+        env = o.get("env")
+        if isinstance(env, list):
+            for e in env:
+                if isinstance(e, dict) and "value" in e:
+                    e["value"] = REDACTED
+        for k, v in o.items():
+            if k != "env":
+                _scrub(v)
+    return o
 
 
 def collect(out: Path, kubeconfig: str | None = None, context: str | None = None,
@@ -80,7 +127,7 @@ def collect(out: Path, kubeconfig: str | None = None, context: str | None = None
                 continue
             raise InputError(f"kubectl get {res} failed: {msg}")
         doc = json.loads(p.stdout)
-        got = doc.get("items") or []
+        got = _scrub(doc.get("items") or [])
         kind = None
         for o in got:
             if o.get("kind") == "Secret":  # never expected; defence in depth
