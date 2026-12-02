@@ -16,9 +16,17 @@ What is read and how it maps to the attack graph (DESIGN.md §18.2):
 - Identities: each ServiceAccount is an identity. A Pod runs as its ServiceAccount when
   the token is mounted (automountServiceAccountToken, Pod over ServiceAccount, default
   true). RBAC grants that are known privilege-escalation paths (Kubernetes "RBAC good
-  practices") become graph edges: cluster-wide escalation -> cluster admin; Pod creation,
-  ServiceAccount token creation or impersonation in a namespace -> every ServiceAccount
-  there; secret read -> the crown jewels that are those secrets.
+  practices") become graph edges:
+  - cluster-wide escalation -> cluster admin, who can run code in every workload;
+  - namespace takeover (create or modify workloads, `pods/exec`/`pods/attach`, ServiceAccount
+    tokens, impersonation, creating role bindings, escalate/bind) -> every ServiceAccount
+    in that namespace, code execution in its workloads, and its Secrets;
+  - secret read -> the crown jewels that are those secrets; a rule with `resourceNames`
+    reads only the named Secrets.
+  Subjects: ServiceAccounts, the groups `system:serviceaccounts[:<ns>]` and
+  `system:authenticated`, and users named `system:serviceaccount:<ns>:<name>`. Rules must
+  name the resource's API group (or `*`). Creating a binding is counted as escalation
+  without checking which roles the subject could bind (an over-approximation).
 - IRSA: the annotation `eks.amazonaws.com/role-arn` lets the ServiceAccount assume that
   AWS role.
 
@@ -71,6 +79,7 @@ class K8sInventory:
     ipblock_ingress: set[str] = field(default_factory=set)  # workloads open to ipBlock peers
     escalates: dict[str, str] = field(default_factory=dict)  # sa id -> reason (cluster-wide)
     assume: dict[str, set[str]] = field(default_factory=dict)  # sa id -> identities
+    ns_exec: dict[str, set[str]] = field(default_factory=dict)  # sa id -> namespaces taken over
     secret_readers: dict[str, set[str]] = field(default_factory=dict)  # "ns/secret" or "ns/*"
     counts: dict[str, int] = field(default_factory=dict)
     dropped_secret_data: int = 0
@@ -172,6 +181,22 @@ def _secrets_of(ns: str, ps: dict) -> list[str]:
 
 # ----------------------------------------------------------------------------- RBAC
 
+_WORKLOADS = {"pods", "deployments", "daemonsets", "statefulsets", "replicasets", "jobs",
+              "cronjobs", "replicationcontrollers"}
+_API_GROUP = {
+    **{r: {""} for r in ("pods", "pods/exec", "pods/attach", "secrets", "serviceaccounts",
+                         "serviceaccounts/token", "nodes/proxy", "users", "groups",
+                         "replicationcontrollers")},
+    **{r: {"apps", "extensions"} for r in ("deployments", "daemonsets", "statefulsets",
+                                           "replicasets")},
+    **{r: {"batch"} for r in ("jobs", "cronjobs")},
+    **{r: {"rbac.authorization.k8s.io"} for r in ("roles", "clusterroles", "rolebindings",
+                                                  "clusterrolebindings")},
+    "certificatesigningrequests/approval": {"certificates.k8s.io"},
+    **{r: {"admissionregistration.k8s.io"} for r in ("mutatingwebhookconfigurations",
+                                                     "validatingwebhookconfigurations")},
+}
+
 # (verbs, resources) pairs that let a subject gain other identities' privileges.
 _ESCALATION = [
     ({"*"}, {"*"}, "all verbs on all resources"),
@@ -184,21 +209,39 @@ _ESCALATION = [
     ({"create", "update", "patch"}, {"mutatingwebhookconfigurations",
                                      "validatingwebhookconfigurations"}, "admission webhooks"),
     ({"get", "list", "watch"}, {"secrets"}, "read secrets cluster-wide"),
-    ({"create"}, {"pods", "deployments", "daemonsets", "statefulsets", "replicasets", "jobs",
-                  "cronjobs", "replicationcontrollers"}, "create workloads cluster-wide"),
+    ({"create"}, _WORKLOADS, "create workloads cluster-wide"),
+    ({"update", "patch"}, _WORKLOADS - {"pods"}, "modify workloads cluster-wide"),
+    ({"create", "get"}, {"pods/exec", "pods/attach"}, "exec into pods cluster-wide"),
     ({"create"}, {"serviceaccounts/token"}, "create service account tokens cluster-wide"),
 ]
-_NS_TAKEOVER = ({"create"}, {"pods", "deployments", "daemonsets", "statefulsets", "replicasets",
-                             "jobs", "cronjobs", "replicationcontrollers",
-                             "serviceaccounts/token"})
+# the same grants inside one namespace take over that namespace
+_NS_TAKEOVER = [
+    ({"*"}, {"*"}),
+    ({"create"}, _WORKLOADS | {"serviceaccounts/token"}),
+    ({"update", "patch"}, _WORKLOADS - {"pods"}),
+    ({"create", "get"}, {"pods/exec", "pods/attach"}),
+    ({"impersonate"}, {"serviceaccounts"}),
+    ({"create", "update", "patch"}, {"rolebindings"}),
+    ({"escalate", "bind"}, {"roles", "clusterroles"}),
+]
+_SECRET_READ = ({"get", "list", "watch"}, {"secrets"})
 
 
 def _grants(rule: dict, verbs: set[str], resources: set[str]) -> bool:
     rv = set(rule.get("verbs") or [])
     rr = set(rule.get("resources") or [])
     verb_ok = "*" in rv or (verbs != {"*"} and bool(rv & verbs))
-    res_ok = "*" in rr or (resources != {"*"} and bool(rr & resources))
-    return verb_ok and res_ok
+    if not verb_ok:
+        return False
+    if resources == {"*"}:
+        return "*" in rr
+    groups = rule.get("apiGroups")
+    for r in resources:
+        if "*" not in rr and r not in rr:
+            continue
+        if groups is None or "*" in groups or set(groups) & _API_GROUP.get(r, {""}):
+            return True
+    return False
 
 
 def _subjects(binding: dict, ns_of_binding: str | None, sas: dict[str, dict]) -> set[str]:
@@ -211,9 +254,15 @@ def _subjects(binding: dict, ns_of_binding: str | None, sas: dict[str, dict]) ->
             name = s.get("name", "")
             if name == "system:serviceaccounts":
                 out |= set(sas)
+            elif name == "system:authenticated":
+                out |= set(sas)  # every ServiceAccount token authenticates
             elif name.startswith("system:serviceaccounts:"):
                 ns = name.split(":", 2)[2]
                 out |= {i for i, info in sas.items() if info["namespace"] == ns}
+        elif kind == "User" and s.get("name", "").startswith("system:serviceaccount:"):
+            parts = s["name"].split(":")
+            if len(parts) == 4:
+                out.add(sa_id(parts[2], parts[3]))
     return out
 
 
@@ -435,23 +484,23 @@ def _rbac(inv: K8sInventory, by_kind: dict[str, list[dict]]) -> None:
             inv.service_accounts.setdefault(sid, {"namespace": sid.split(":", 2)[2].split("/")[0],
                                                   "name": sid.rsplit("/", 1)[1],
                                                   "automount": None, "irsa_role_arn": None})
+            if scope is None and role_name == "cluster-admin":
+                inv.escalates.setdefault(sid, f"bound to cluster-admin ({bname})")
             for rule in rules:
-                if scope is None and role_name == "cluster-admin":
-                    inv.escalates.setdefault(sid, f"bound to cluster-admin ({bname})")
+                named = bool(rule.get("resourceNames"))
                 if scope is None:
                     for verbs, res, why in _ESCALATION:
+                        if res == _SECRET_READ[1] and named:
+                            continue  # reads only the named Secrets (below)
                         if _grants(rule, verbs, res):
                             inv.escalates.setdefault(sid, f"{why} ({bname} -> {role_name})")
-                else:
-                    if _grants(rule, *_NS_TAKEOVER) or _grants(rule, {"impersonate"},
-                                                                 {"serviceaccounts"}):
-                        inv.assume.setdefault(sid, set()).update(
-                            ns_sas.get(scope, set()) - {sid})
-                if _grants(rule, {"get", "list", "watch"}, {"secrets"}):
-                    names = rule.get("resourceNames") or ["*"]
-                    for n in names:
-                        key = f"{scope or '*'}/{n}"
-                        inv.secret_readers.setdefault(key, set()).add(sid)
+                elif any(_grants(rule, v, r) for v, r in _NS_TAKEOVER):
+                    inv.assume.setdefault(sid, set()).update(ns_sas.get(scope, set()) - {sid})
+                    inv.ns_exec.setdefault(sid, set()).add(scope)
+                    inv.secret_readers.setdefault(f"{scope}/*", set()).add(sid)
+                if _grants(rule, *_SECRET_READ):
+                    for n in rule.get("resourceNames") or ["*"]:
+                        inv.secret_readers.setdefault(f"{scope or '*'}/{n}", set()).add(sid)
 
 
 def secret_readers(inv: K8sInventory, secret: str) -> set[str]:
