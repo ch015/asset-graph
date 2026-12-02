@@ -4,15 +4,18 @@ This module never calls AWS. Produce the input yourself with read-only credentia
 
     aws iam get-account-authorization-details --output json > iam.json
 
-Mapping (DESIGN.md §18.2), deliberately an over-approximation:
+Mapping (DESIGN.md §18.2), an over-approximation within its action list:
 - users and roles are identities `aws:user/<name>` / `aws:role/<name>`; the account
   administrator is `aws:admin`;
 - Allow statements of inline, attached managed (default version) and group policies count;
   Deny statements, NotResource, permission boundaries, SCPs and conditions are ignored, so
-  the tool may show a path that AWS would block (never the other way round);
-- privilege escalation (edge to `aws:admin`): `*`, or one of the IAM actions known to let
-  an identity raise its own privileges (CreatePolicyVersion, Attach*/Put*Policy,
-  CreateAccessKey, UpdateAssumeRolePolicy, PassRole with a compute service, ...);
+  the tool may show a path that AWS would block;
+- privilege escalation (edge to `aws:admin`): an Allow of one of `PRIVESC_ACTIONS` (IAM
+  actions known to let an identity raise its own privileges), or of iam:PassRole together
+  with a compute action in `PASSROLE_COMPUTE`, on any resource. The resource is not checked
+  (review v0.3 M-03: probing placeholder ARNs missed policies scoped to the identity's own
+  ARN, a group, or the admin role). Escalation through an action not in these lists is not
+  modeled, so a real path can still be missing;
 - assume role: the role's trust policy names the identity, or names the account root and
   the identity's policy allows sts:AssumeRole on the role; an OIDC trust with a
   `:sub` condition `system:serviceaccount:<ns>:<name>` lets that Kubernetes
@@ -111,6 +114,19 @@ def allows(statements: list[dict], action: str, resource: str) -> bool:
     return False
 
 
+def allows_action(statements: list[dict], action: str) -> bool:
+    """An Allow statement covers `action` on some resource (the resource is not checked)."""
+    for s in statements:
+        if s.get("Effect") != "Allow":
+            continue
+        if "Action" in s and any(_match(a, action, True) for a in _as_list(s["Action"])):
+            return True
+        if "NotAction" in s and not any(_match(a, action, True)
+                                        for a in _as_list(s["NotAction"])):
+            return True
+    return False
+
+
 def load(path: Path) -> IamInventory:
     p = Path(path)
     if not p.is_file():
@@ -167,21 +183,18 @@ def _parse(doc: dict) -> IamInventory:
                                   _doc(r.get("AssumeRolePolicyDocument")))
         account = account or r["Arn"].split(":")[4]
     inv = IamInventory(account, idents)
-    probe = f"arn:aws:iam::{account}:role/any"
     for iid, ident in idents.items():
-        if allows(ident.statements, "*", "*") or allows(ident.statements, "iam:*", probe):
+        if allows(ident.statements, "*", "*"):
             inv.escalates[iid] = "allowed every action"
             continue
         for a in PRIVESC_ACTIONS:
-            if allows(ident.statements, a, probe) or allows(
-                    ident.statements, a, f"arn:aws:iam::{account}:user/any") or allows(
-                    ident.statements, a, f"arn:aws:iam::{account}:policy/any"):
+            if allows_action(ident.statements, a):
                 inv.escalates[iid] = f"allowed {a}"
                 break
         else:
-            if allows(ident.statements, "iam:PassRole", probe):
+            if allows_action(ident.statements, "iam:PassRole"):
                 for c in PASSROLE_COMPUTE:
-                    if allows(ident.statements, c, "*"):
+                    if allows_action(ident.statements, c):
                         inv.escalates[iid] = f"allowed iam:PassRole and {c}"
                         break
     by_arn = {i.arn: i.id for i in idents.values()}

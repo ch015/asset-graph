@@ -77,7 +77,7 @@ entry_points: {internet: 1.0, phish: {"aws:user/alice": 0.2}}
 - **노출**: LoadBalancer·NodePort·externalIPs Service, Ingress·HTTPRoute 뒤 Service가 고르는 Pod.
 - **네트워크**: NetworkPolicy가 없으면 모든 Pod 간 허용(Kubernetes 기본값), 있으면 `from` 피어만. 포트는 무시합니다.
 - **신원**: 토큰이 마운트된 Pod는 ServiceAccount 권한을 얻습니다. 클러스터 범위 RBAC의 알려진 권한 상승 경로(워크로드 생성, Secret 읽기, 바인딩 생성, impersonate, escalate/bind 등)는 cluster-admin으로 가는 간선이 됩니다. IRSA 주석·OIDC 신뢰는 AWS 역할로 가는 간선이 됩니다.
-- **AWS 권한**: Allow만 보고 Deny·경계·SCP·조건은 무시합니다. 즉 **실제로는 막힌 경로를 보여 줄 수는 있어도 있는 경로를 숨기지는 않는 쪽**으로 근사합니다.
+- **AWS 권한**: Allow만 보고 Deny·경계·SCP·조건은 무시하므로 실제로는 막힌 경로를 보여 줄 수 있습니다. 권한 상승은 알려진 IAM 자기 권한 변경 동작 목록과 PassRole + 연산 서비스 조합이 **어떤 리소스에든** 허용되면 상승으로 봅니다. 이 목록에 없는 동작을 통한 상승은 모델에 없으므로 **있는 경로를 숨길 수도 있습니다**.
 - **신호**: CVSS·CWE는 CVE JSON 5 레코드(없으면 스캐너 값), EPSS·KEV는 현재 피드. 항목마다 어느 출처를 썼는지 `signal_sources`에 남습니다.
 - **Kubernetes 권한**: `resourceNames`가 있는 Secret 읽기는 그 Secret만, `apiGroups`가 맞는 규칙만 셉니다. cluster-admin(클러스터 범위 상승)과 네임스페이스 장악(워크로드 생성·수정, `pods/exec`, 토큰, impersonate, 바인딩 생성, escalate/bind)은 해당 범위 워크로드의 코드 실행으로 이어지므로, `hosts`만 적은 중요 자산에도 닿습니다. 바인딩 생성은 묶을 수 있는 역할을 따지지 않고 상승으로 봅니다(과대 근사).
 - **경로를 만들지 않는 취약점**: DoS, 저장된 자격 증명이 없는 곳의 정보 노출 등은 중요 자산 경로를 만들지 않지만, 진입점에서의 거리(hops)는 받습니다. 그래서 인터넷에 노출된 KEV는 경로가 없어도 위쪽에 옵니다.
@@ -114,7 +114,7 @@ entry_points: {internet: 1.0, phish: {"aws:user/alice": 0.2}}
 ### 안 되는 것
 
 - **실제 AWS 계정, 원격·운영 Kubernetes 클러스터에서 검증하지 않았습니다.** AWS는 수집기가 없고 사용자가 내보낸 파일만 읽습니다.
-- AWS 권한은 Allow 문만 봅니다(Deny, 권한 경계, SCP, 조건 무시). 리소스 정책(S3 버킷 정책 등), 보안 그룹, VPC 경로는 읽지 않습니다. GCP·Azure IAM은 지원하지 않습니다.
+- AWS 권한은 Allow 문만 봅니다(Deny, 권한 경계, SCP, 조건 무시). 권한 상승은 정해진 동작 목록만 보므로 목록 밖의 상승 경로는 놓칩니다. 리소스 정책(S3 버킷 정책 등), 보안 그룹, VPC 경로는 읽지 않습니다. GCP·Azure IAM은 지원하지 않습니다.
 - Kubernetes: 포트 단위 NetworkPolicy, 네트워크 플러그인의 실제 집행 여부, 서비스 메시 정책, 노드 공개 여부는 모릅니다. 컨테이너 탈출(privileged, hostPath)과 노드 권한은 모델에 없습니다. Gateway API는 HTTPRoute만 읽습니다.
 - 클러스터 1개만 다룹니다(여러 `--k8s` 파일을 주면 한 클러스터로 합쳐 봅니다).
 - SBOM만으로 취약점을 매칭하지 않습니다(스캐너가 할 일). CVE ID가 없는 항목(DSA/DLA 등)은 순위 없이 따로 보고합니다.
