@@ -24,8 +24,9 @@ Triage mode: use asset-graph on your own environment.
 - `asset-graph collect-k8s`: read-only `kubectl get` of the objects triage uses; never
   requests Secrets.
 - `asset-graph context-template`: a starter context file listing your workloads.
-- Exit codes for CI: `--fail-on {any,on-path,kev,kev-on-path,cut-set}` exits 1 on a match;
-  2 is an input error, 3 a data feed error.
+- Exit codes for CI: `--fail-on {any,on-path,kev,kev-on-path,cut-set}` exits 1 on a match
+  and nothing else does; 2 is an input or usage error (including unreadable inputs and an
+  unwritable `--out`), 3 a data feed error, 4 an internal error.
 - `scripts/kind-lab.sh`: end-to-end validation on a local kind cluster with pinned public
   images, Syft, Grype and Trivy. `scripts/bench_triage.py`: throughput benchmark.
 - Research: `asset-graph run --resume` continues an interrupted experiment from
@@ -40,6 +41,31 @@ Triage mode: use asset-graph on your own environment.
 - `prioritize.graph.mincut_instances` is split out of `g_mincut` (same rankings).
 - Package description and README lead with the triage use; the research benchmark
   follows.
+
+### Fixed (independent implementation review of 0.3.0, before release)
+- An internet-facing KEV whose impact type gives no graph step (for example a path
+  traversal on a workload without stored credentials, or a DoS) no longer sorts after
+  every on-path finding: it gets a dead-end edge and is ordered by its distance from an
+  entry point.
+- CVSS v2 vectors no longer classify a CVE as remote code execution; findings that the
+  distribution rates negligible move after the others; "no fixed version" is a reason.
+- Kubernetes: cluster admin and namespace takeovers reach code execution in their
+  workloads (crown jewels given only by `hosts` are reachable); `resourceNames`, API
+  groups, `pods/exec`/`attach`, workload updates, namespaced binding creation and
+  escalate/bind, `system:authenticated` and service-account users are read.
+- AWS IAM: escalation actions count on any resource; the documentation no longer claims
+  that no real path is hidden (actions outside the list are not modelled).
+- Grype and Trivy findings for the same package URL are merged; a tag-only image match
+  with a different digest is warned about; offline runs name the cached feeds they used;
+  the context template no longer marks a workload as a crown jewel, and a crown jewel that
+  nothing reaches is warned about.
+- Strict ASCII CVE ids; a cvelistV5 pin younger than a day is reused and old record
+  caches are removed.
+- Markdown report escapes HTML and backticks from inputs.
+- `collect-k8s` drops `env[].value`, the last-applied annotation and `managedFields`, and
+  its read-only guard checks the command line itself.
+- `scripts/kind-lab.sh` writes the cluster's kubeconfig to the output directory unless
+  `KUBECONFIG` is set.
 
 ## 0.2.0 — 2026-11-30
 

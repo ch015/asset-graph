@@ -2,6 +2,44 @@
 
 `asset-graph triage`를 실제 도구의 실제 출력으로 끝까지 돌린 기록입니다. 대상은 **로컬 kind 클러스터 하나**뿐이고, 원격·운영 클러스터와 실제 AWS 계정에서는 돌리지 않았습니다. IAM 입력(`examples/kind-lab/iam.json`)은 손으로 쓴 파일입니다.
 
+## 재실행: 구현 리뷰 v0.3 수정 뒤 (2026-12-03)
+
+독립 구현 검토(v0.3)가 이 랩 결과에서 순위 결함을 찾았습니다. 인터넷에 노출된 KEV CVE-2021-41773은 778위, CVSS v2만 있고 배포판이 "negligible"로 평가한 CVE-2005-2541은 4·5위였습니다. 고친 코드로 같은 절차를 다시 돌린 결과입니다.
+
+- 일시: 2026-12-03 04:22~04:37 KST (868초, Grype·Trivy DB 다운로드 포함)
+- 코드: 커밋 `36d28cf`(코드는 모두 커밋된 상태, 문서만 수정 중인 작업 트리), 같은 도구·이미지 digest(아래 표)
+- `scripts/kind-lab.sh`는 이제 kubeconfig를 출력 디렉터리에 씁니다. 실행 뒤 `~/.kube/config`에 이 클러스터 항목이 없음을 확인했습니다.
+- `collect-k8s` 수집 수는 처음 실행과 같습니다. 출력 `cluster.json`에는 `last-applied-configuration` 주석과 `managedFields`가 없습니다.
+
+```
+ranked 2896 vulnerability instances (863 CVEs) on 13 workloads; 761 on a path to a crown jewel; cut set 395; 18.1s
+   1  CVE-2021-42013   httpd                        KEV PATH hops=1   web/Deployment/frontend
+   2  CVE-2020-15999   libfreetype6                 KEV PATH hops=1   app/Deployment/api
+   3  CVE-2024-38475   httpd                        KEV PATH hops=1   web/Deployment/frontend
+   4  CVE-2023-44487   libnghttp2-14                KEV      hops=1   app/Deployment/api
+   5  CVE-2023-44487   libnghttp2-14                KEV      hops=1   web/Deployment/frontend
+   6  CVE-2023-44487   tomcat-coyote                KEV      hops=1   app/Deployment/api
+   7  CVE-2021-41773   httpd                        KEV      hops=1   web/Deployment/frontend
+   8  CVE-2021-44790   httpd                            PATH hops=1   web/Deployment/frontend
+   ...
+[kind-lab 04:37:18] triage exit code 1 (1 = --fail-on kev-on-path matched)
+```
+
+| 항목 | 처음 실행(`7c72b5b`) | 수정 뒤(`36d28cf`) |
+|---|---|---|
+| CVE-2021-41773(KEV, 랜섬웨어 사용, 노출된 frontend) | 778위, hops 없음 | **7위**, hops 1 |
+| CVE-2005-2541(tar, CVSS v2만, negligible, 수정 없음) | 4·5위 | 1,225위(cache, 심각도 표시 없음), 2,382위 이후(negligible) |
+| 인터넷 노출 인스턴스 1,490개 중 hops 없음 | 1,041개 | 0개 |
+| 경로 위 / 절단 집합 | 772 / 397 | 761 / 395 |
+| 상위 50개 중 "수정 없음" | 10개 | 2개 |
+
+- 경로 위 항목이 11개 줄어든 것은 CVSS v2만 있는 CVE를 더는 원격 코드 실행으로 보지 않기 때문입니다.
+- CVE-2023-44487(HTTP/2 Rapid Reset, DoS 전용 KEV)이 4~6위에 온 것은 기본 방법이 진입점 거리가 같으면 KEV를 먼저 두기 때문입니다(README "안 되는 것").
+- KEV 10개 중 4개가 경로 위에 있어 종료 코드 1은 그대로입니다. 경로 위 761개 중 648개는 두 중요 자산에, 113개는 customer-db에만 닿습니다.
+- 데이터: KEV `c376a07b…`(catalogVersion 2026.11.30, cisagov/kev-data 커밋 `cba9bd5e`로 고정), EPSS 2026-12-02T12:00:21Z `97ed7c54…`, cvelistV5 커밋 `4f373e4565b2`(레코드 863개 모두 `ok`).
+
+아래는 처음 실행(커밋 `7c72b5b`)의 기록입니다.
+
 ## 실행
 
 - 일시: 2026-12-02 22:57~23:05 KST (8분 41초, 스캐너 DB 다운로드 제외. Grype·Trivy DB는 30분 전 같은 절차의 첫 실행에서 받은 캐시를 썼습니다)

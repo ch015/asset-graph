@@ -18,7 +18,7 @@ grype <이미지> -o json > web.grype.json                         # 이미지�
 #    trivy image --format json -o web.trivy.json <이미지>       # Trivy도 됩니다
 
 # 3. (Kubernetes) 클러스터 객체 수집: kubectl get만 실행, Secret은 요청하지 않음
-asset-graph collect-k8s --context <kubeconfig 컨텍스트> --out cluster.json
+asset-graph collect-k8s --context <kubeconfig 컨텍스트> --out cluster.json   # 출력은 민감 정보로 보관
 
 # 4. 맥락 파일: 찾은 워크로드 목록이 든 초안을 만들고 중요 자산을 적습니다
 asset-graph context-template --k8s cluster.json --scan web.grype.json > context.yaml
@@ -88,20 +88,21 @@ entry_points: {internet: 1.0, phish: {"aws:user/alice": 0.2}}
 
 ### 처리량
 
-`scripts/bench_triage.py`가 만든 입력(Kubernetes 객체 + 이미지별 Grype 형식 JSON, `--offline`)으로 잰 값입니다. Apple Silicon 노트북 1대, Python 3.12, 단일 프로세스, 2026-12-02. 실행마다 10~30% 달라집니다.
+`scripts/bench_triage.py`가 만든 입력(Kubernetes 객체 + 이미지별 Grype 형식 JSON, `--offline`)으로 잰 값입니다. Apple Silicon 노트북 1대, Python 3.12, 단일 프로세스, 2026-12-03(구현 리뷰 v0.3 수정 뒤). 최대 메모리는 `/usr/bin/time -l`의 최대 RSS입니다. 실행마다 10~30% 달라지며, 독립 검토자는 같은 600,000 인스턴스에서 5.3 GB를 쟀습니다. 메모리는 6 GB 이상을 권합니다.
 
 | 규모 | 입력 크기 | 그래프(사실 / 간선) | triage(읽기·그래프·순위·설명) | 출력 5종 쓰기 | 전체 | 최대 메모리 |
 |---|---|---|---|---|---|---|
-| 워크로드 200, 이미지 40, 인스턴스 20,000 | 1.7 MB | 869 / 9,752 | 0.6 s | 1.0 s | 1.8 s | 0.22 GB |
-| 워크로드 2,000, 이미지 400, 인스턴스 600,000 | 48.9 MB | 8,669 / 252,153 | 20.5 s | 38.8 s | 61 s (초당 약 9,800 인스턴스) | 3.7 GB |
+| 워크로드 200, 이미지 40, 인스턴스 20,000 | 1.7 MB | 1,070 / 22,197 | 0.4 s | 0.9 s | 1.4 s | 0.25 GB |
+| 워크로드 2,000, 이미지 400, 인스턴스 600,000 | 48.9 MB | 10,670 / 621,993 | 22.1 s | 25.6 s | 48.9 s (초당 약 12,300 인스턴스) | 4.4 GB |
 
 - 경로 설명은 상위 500개 항목에만 씁니다(`--paths`, `-1`이면 전부). 그 이상은 시간과 메모리가 늘어납니다.
 - 실제 피드를 쓰면 처음 한 번 스캔에 나온 CVE 레코드를 받습니다. kind 랩(CVE 863개)에서 약 18초였고, 그 뒤에는 캐시를 씁니다.
 - 큰 입력의 메모리는 대부분 JSON 결과(인스턴스마다 한 항목)입니다. 입력 파일 하나는 2 GiB까지 받습니다.
+- **출력 크기**: 20,000 인스턴스는 35 MB, 600,000 인스턴스는 **1.1 GB**(`patch-list.json` 717 MB, `patch-list.csv` 225 MB, `graph.graphml` 135 MB, 보고서 두 개는 0.2 MB)입니다. 큰 입력에서 보고서만 필요하면 `--format md,html`을 쓰세요.
 
 ### 실사용 검증
 
-**"실사용 검증됨"이라고 쓰는 범위**: 로컬 kind 클러스터(Kubernetes v1.37.0)에 실제 공개 이미지 5개(httpd 2.4.49, tomcat 9.0.30, redis 6.0.5, nginx 1.18.0, postgres 12.2, 모두 digest 고정)를 배포하고, 고정 digest의 Syft 1.57.2·Grype 0.122.1·Trivy 0.77.0 컨테이너로 SBOM·스캔을 만든 뒤 `collect-k8s` → `triage --update-feeds`(실제 KEV·EPSS·CVE 레코드 다운로드)를 끝까지 돌렸습니다. 명령, 버전, 출력 일부는 [docs/validation/kind-lab.md](docs/validation/kind-lab.md)에 있습니다. 같은 절차는 `scripts/kind-lab.sh <출력 디렉터리>` 하나로 다시 돌릴 수 있습니다(docker, kind, kubectl 필요).
+**"실사용 검증됨"이라고 쓰는 범위**: 로컬 kind 클러스터(Kubernetes v1.37.0)에 실제 공개 이미지 5개(httpd 2.4.49, tomcat 9.0.30, redis 6.0.5, nginx 1.18.0, postgres 12.2, 모두 digest 고정)를 배포하고, 고정 digest의 Syft 1.57.2·Grype 0.122.1·Trivy 0.77.0 컨테이너로 SBOM·스캔을 만든 뒤 `collect-k8s` → `triage --update-feeds`(실제 KEV·EPSS·CVE 레코드 다운로드)를 끝까지 돌렸습니다. 명령, 버전, 출력 일부는 [docs/validation/kind-lab.md](docs/validation/kind-lab.md)에 있습니다. 같은 절차는 `scripts/kind-lab.sh <출력 디렉터리>` 하나로 다시 돌릴 수 있습니다(docker, kind, kubectl 필요). 클러스터의 kubeconfig는 `KUBECONFIG`를 따로 주지 않으면 `<출력 디렉터리>/kubeconfig`에 쓰므로 `~/.kube/config`를 건드리지 않습니다.
 
 | 기능 | 확인한 대상 | 상태 |
 |---|---|---|
@@ -116,6 +117,10 @@ entry_points: {internet: 1.0, phish: {"aws:user/alice": 0.2}}
 - **실제 AWS 계정, 원격·운영 Kubernetes 클러스터에서 검증하지 않았습니다.** AWS는 수집기가 없고 사용자가 내보낸 파일만 읽습니다.
 - AWS 권한은 Allow 문만 봅니다(Deny, 권한 경계, SCP, 조건 무시). 권한 상승은 정해진 동작 목록만 보므로 목록 밖의 상승 경로는 놓칩니다. 리소스 정책(S3 버킷 정책 등), 보안 그룹, VPC 경로는 읽지 않습니다. GCP·Azure IAM은 지원하지 않습니다.
 - Kubernetes: 포트 단위 NetworkPolicy, 네트워크 플러그인의 실제 집행 여부, 서비스 메시 정책, 노드 공개 여부는 모릅니다. 컨테이너 탈출(privileged, hostPath)과 노드 권한은 모델에 없습니다. Gateway API는 HTTPRoute만 읽습니다.
+- Kubernetes 권한은 과대 근사가 섞여 있습니다. 바인딩 생성은 묶을 수 있는 역할을 따지지 않고 상승으로, 네임스페이스 장악은 그 네임스페이스의 모든 Secret 읽기로 봅니다. 그래서 실제로는 없는 단계가 경로 설명에 나올 수 있습니다.
+- 기본 순서(`G-exposure-hop`)는 진입점 거리가 같으면 KEV를 먼저 둡니다. 그래서 인터넷에 노출된 DoS 전용 KEV(예: CVE-2023-44487)가 같은 거리의 경로 위 비KEV 취약점보다 앞에 옵니다. 중요 자산 경로 위 항목을 먼저 보려면 `--method G-reach`를 쓰세요.
+- 두 스캐너의 같은 패키지는 패키지 URL(purl)이 있을 때만 하나로 합칩니다. purl이 없으면 이름이 다를 때 두 번 나올 수 있습니다.
+- `collect-k8s` 출력은 쓰지 않는 평문 값(`env` 값, last-applied 주석)을 지우지만, 워크로드·권한 목록이므로 민감 정보로 보관하세요.
 - 클러스터 1개만 다룹니다(여러 `--k8s` 파일을 주면 한 클러스터로 합쳐 봅니다).
 - SBOM만으로 취약점을 매칭하지 않습니다(스캐너가 할 일). CVE ID가 없는 항목(DSA/DLA 등)은 순위 없이 따로 보고합니다.
 - 기본 방법이 실제 환경에서 더 낫다는 측정은 없습니다. 정답이 없는 실제 환경의 순서는 평가하지 않았습니다(합성 벤치마크 근거만 있음).
@@ -153,7 +158,7 @@ method            aurrc_mean  aurrc_sd  rr@5_mean  rr@10_mean  rr@20_mean  ...
 B-random          ...
 ```
 
-같은 커밋에서 다시 실행하면 `results.json`의 sha256(`results_sha256`)이 같습니다. CI가 이 검사를 합니다.
+같은 커밋에서 다시 실행하면 `results.json`의 sha256(`results_sha256`)이 같습니다. CI가 이 검사를 합니다. `results.json`에는 `asset_graph_version`이 들어가므로, 아래에 적은 해시는 **적힌 커밋에서만** 재현됩니다. 버전이 다른 커밋(예: 0.3.0)에서 같은 실험을 돌리면 다른 필드가 모두 같아도 해시가 달라집니다(구현 리뷰 v0.3 m-10에서 `e1-small-ref`로 확인: 차이는 그 필드 하나). 결과 내용을 비교하려면 두 파일에서 `asset_graph_version`을 빼고 비교하세요.
 
 ### 실데이터로 실행 (네트워크 필요)
 
