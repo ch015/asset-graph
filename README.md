@@ -166,6 +166,7 @@ uv run asset-graph run experiments/e1-small-uniform.yaml       # 균등 추출 �
 uv run asset-graph run experiments/pilot-mid.yaml              # mid-enterprise 예비 실험(시드 2000~2029), 약 5분
 uv run asset-graph sweep experiments/pilot-mid-sweep.yaml      # ρ_miss 0~0.9 스윕(예비), 약 7분
 uv run asset-graph run experiments/large-sample.yaml           # multi-account-large 3개 환경(시간 측정), 약 20분
+uv run asset-graph run experiments/large-n30.yaml --resume       # multi-account-large N = 30(탐색), 약 4.2시간, 중단 후 같은 명령으로 이어 감
 ```
 
 - `fetch`는 [data/manifest.yaml](data/manifest.yaml)의 4개 파일을 `data/raw/`에 내려받고 sha256을 확인합니다. 체크섬이 다르면 실패합니다. 내려받은 데이터는 커밋하지 않습니다. 네트워크가 필요한 단계는 `fetch` 하나뿐이고, 테스트는 `fetch`를 호출하지 않습니다.
@@ -246,11 +247,27 @@ uv run asset-graph run experiments/large-sample.yaml           # multi-account-l
 | mid-enterprise | 2,019 / 1,631 | 197 / 269 | 512, 20 | 2.1 s | 3.3 s | 11.5 s |
 | multi-account-large | 19,161 / 31,428 | 1,777 / 2,673 | 128, 10 | 136 s | 213 s | 427 s |
 
-설계 추정(§9.6)은 mid의 1방법 환경당 약 100초였습니다. 벡터화 전파와 후보 일괄 평가로 실측은 이보다 훨씬 작습니다. `multi-account-large` 3개 환경은 1,282초(최대 메모리 1.35 GB)였습니다. 설계의 N = 30은 같은 기기에서 약 3.6시간으로 추정되어 30분 실행 상한을 넘으므로 돌리지 않았습니다. 이 프로파일에서는 K = 50개 패치로 줄일 수 있는 위험 자체가 작습니다(O-greedy AURRC 0.005, 다른 방법 ≤ 0.001, 해시 `89d5e4f2…`). 인스턴스가 약 19,000개라 예산 50은 0.3%에 불과하기 때문입니다.
+설계 추정(§9.6)은 mid의 1방법 환경당 약 100초였습니다. 벡터화 전파와 후보 일괄 평가로 실측은 이보다 훨씬 작습니다. `multi-account-large` 3개 환경은 1,282초(최대 메모리 1.35 GB)였습니다. 이 프로파일에서는 K = 50개 패치로 줄일 수 있는 위험 자체가 작습니다(3개 환경: O-greedy AURRC 0.005, 다른 방법 ≤ 0.001, 해시 `89d5e4f2…`). 인스턴스가 약 19,000개라 예산 50은 0.3%에 불과하기 때문입니다.
+
+**v0.3: `multi-account-large` N = 30** (`experiments/large-n30.yaml`, 시드 2000~2029, 탐색 전용). 15,297초(약 4.2시간, 환경당 510초), 최대 메모리 1.35 GB, 결과 해시 `11e727f9…`. 시드 2000~2002의 환경별 값은 위 3개 환경 실행과 같습니다.
+
+| 방법 | AURRC 평균 | RR@10 평균 |
+|---|---|---|
+| O-greedy(오라클) | 0.0091 | 0.0079 |
+| G-greedy | 0.0010 | 0.00056 |
+| G-centrality | 0.00087 | 0.00045 |
+| G-mincut | 0.00085 | 0.00030 |
+| G-exposure-hop | 0.00084 | 0.00027 |
+| B-exposure | 0.00055 | 0.00022 |
+| G-privesc | 0.00022 | 0.00009 |
+| B-combo | 0.00006 | 0.00003 |
+| B-random | 0.00001 | 0.000003 |
+
+그래프 방법이 점수 기준선보다 일관되게 높지만(G-greedy − B-combo: HL 0.0005, BCa95 [0.0003, 0.0010], Cliff δ 0.94) 절대 크기는 작습니다. 오라클조차 위험의 1% 미만만 줄이므로, 이 규모에서 방법 차이를 보려면 K를 인스턴스 수에 비례해 키운 조건이 필요합니다(v0.4 후보). 이 실행은 중단 없이 끝나 `--resume`을 쓰지 않았습니다.
 
 ### 연구: 되는 것과 안 되는 것
 
-| 구분 | 되는 것 (v0.2) | 아직 안 되는 것 |
+| 구분 | 되는 것 (v0.3) | 아직 안 되는 것 |
 |---|---|---|
 | 데이터 | KEV git 커밋·EPSS 일자 파일·cvelistV5 일일 zip을 매니페스트와 sha256으로 내려받고 검증 | 여러 t₀ 반복(현재 t₀ 1개), KEV 중간 커밋을 이용한 "추가 후 삭제" 개수 보고 |
 | CVE 풀 | 층화 추출, 1회 추출 확률과 근사 포함 확률, yᵥ, 삭제 규칙 (a), 민감도 "CVSS 보유 CVE만", **균등 추출 민감도**(`e1-small-uniform`) | 삭제 (a) 항목을 뺀 풀, 정확한 포함 확률 |
@@ -261,7 +278,7 @@ uv run asset-graph run experiments/large-sample.yaml           # multi-account-l
 | 통계 | **단측 Wilcoxon(여유 포함), HL과 하한, BCa CI, Cliff's δ, Holm, 요인 효과, ρ\*와 CI, §2.2 판정 규칙, 예비 검정력 N, ρ 스윕** | 시뮬레이션 기반 검정력 |
 | 사전 등록 | 초안([docs/prereg/](docs/prereg/)), 변경 기록, 확증 실험 파일, 태그 없이는 확증 실행 거부 | **서명 태그 `prereg-v1`**(소유자의 키와 검토가 필요), OSF 등록, **확증 실험 H1·H3·H4 실행** |
 | 사람 판정 | 영향 유형 라벨링 표본·양식·점수 도구(`label-sample`, `label-score`), [라벨링 안내](docs/labeling-guide.md), [노출 기록](docs/exposure-log.md) | **2인 독립 라벨링과 κ**(사람 작업, 미완). 그래서 분류표 오분류율은 미측정 |
-| 규모 | `multi-account-large` 시간 측정 표본 3개 환경 | 설계의 N = 30(30분 실행 상한을 넘음), 10⁶ 노드(RQ4) |
+| 규모 | `multi-account-large` **N = 30**(탐색, 약 4.2시간) | K를 규모에 비례해 키운 조건, 10⁶ 노드(RQ4) |
 | 입력·랩 | 합성 환경. 실제 입력(SBOM·스캔·Kubernetes·IAM)은 triage 모드가 받음(위) | 실제 입력을 정답 있는 평가에 쓰는 경로(정답이 없음), Cartography 가져오기, 의도적 취약 랩(RQ5) |
 | LLM | 해당 없음. 이 프로젝트에는 LLM 방법이 없습니다. **실제 모델 결과 없음** | — |
 | 기타 | CLI `fetch`·`synth`·`run`(`--resume`: 중단 후 이어 가기, 결과 동일)·`sweep`·`report`·`label-sample`·`label-score`, 실행 매니페스트, 비밀 패턴 검사와 린트 | 선행 연구 체계적 조사(§5) |

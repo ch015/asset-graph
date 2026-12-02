@@ -30,7 +30,8 @@ Triage mode: use asset-graph on your own environment.
   images, Syft, Grype and Trivy. `scripts/bench_triage.py`: throughput benchmark.
 - Research: `asset-graph run --resume` continues an interrupted experiment from
   per-environment checkpoints (results identical to an uninterrupted run);
-  `experiments/large-n30.yaml` runs `multi-account-large` at the design's N = 30.
+  `experiments/large-n30.yaml` runs `multi-account-large` at the design's N = 30
+  (run once: 4.2 hours, 1.35 GB; exploratory results in README).
 - SECURITY.md (private vulnerability reporting) and this changelog.
 
 ### Changed
