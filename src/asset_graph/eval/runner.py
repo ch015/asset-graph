@@ -430,10 +430,50 @@ def require_prereg(exp: Experiment, repo: Path) -> dict | None:
     return {"tag": PREREG_TAG, "commit": tag, "hashes_checked": n}
 
 
-def run(exp_path: Path, out_root: Path = Path("runs"), log=print) -> Path:
+CHECKPOINT_DIR = "checkpoint"
+
+
+def _checkpoint_header(exp: Experiment) -> dict:
+    """What a checkpoint must match to be reused: the experiment file and the code."""
+    repo = Path(asset_graph.__file__).resolve().parents[2]
+    return {"asset_graph_version": asset_graph.__version__,
+            "experiment_sha256": sha256_file(exp.path),
+            "code": _git_commit(repo)}
+
+
+def _open_checkpoint(exp: Experiment, out_dir: Path, resume: bool, log) -> Path:
+    """Per-environment checkpoints in <out>/<name>/checkpoint/ (v0.3).
+
+    Every finished environment is written as seed-<seed>.json. With `resume`, the
+    environments already there are loaded instead of recomputed; the header must match
+    the current experiment file and code commit (a dirty tree never matches), so a
+    resumed run gives the same results.json as an uninterrupted one.
+    """
+    ck = out_dir / CHECKPOINT_DIR
+    header = _checkpoint_header(exp)
+    head_path = ck / "header.json"
+    if resume and head_path.exists():
+        old = json.loads(head_path.read_text(encoding="utf-8"))
+        if old != header or header["code"].get("dirty") is not False:
+            raise RuntimeError(
+                f"{ck}: checkpoint does not match this experiment file and code commit "
+                f"(or the working tree is dirty); remove the directory to start over")
+        log(f"[{exp.name}] resuming from {ck}")
+    else:
+        if ck.exists():
+            for f in ck.glob("seed-*.json"):
+                f.unlink()
+        ck.mkdir(parents=True, exist_ok=True)
+        head_path.write_text(dumps(header), encoding="utf-8")
+    return ck
+
+
+def run(exp_path: Path, out_root: Path = Path("runs"), log=print, resume: bool = False) -> Path:
     t_start = time.time()
     exp = load_experiment(exp_path)
     prereg = require_prereg(exp, Path(asset_graph.__file__).resolve().parents[2])
+    out_dir = Path(out_root) / exp.name
+    ck = _open_checkpoint(exp, out_dir, resume, log)
     prep = prepare(exp)
     t0 = parse_time(exp.cfg["t0"])
     log(f"[{exp.name}] t0={t0.date()} pool={len(prep.signals)} CVEs "
@@ -443,15 +483,36 @@ def run(exp_path: Path, out_root: Path = Path("runs"), log=print) -> Path:
     timer: dict[str, float] = {}
     sizes = []
     t_loop = time.time()
+    n_resumed = 0
     for n_done, seed in enumerate(exp.seeds(), start=1):
-        t_env = time.perf_counter()
-        env = environment(prep, seed)
-        timer["synth"] = timer.get("synth", 0.0) + time.perf_counter() - t_env
-        envs.append(evaluate_env(prep, env, timer))
-        sizes.append({"seed": seed, "instances": env.meta["counts"]["vuln_instances"],
-                      "actions": env.meta["graph"]["actions"],
-                      "candidates_observed": len(on_path_instances(env.observed.graph)),
-                      "candidates_true": len(env.on_path)})
+        ck_file = ck / f"seed-{seed}.json"
+        if resume and ck_file.exists():
+            saved = json.loads(ck_file.read_text(encoding="utf-8"))
+            envs.append(saved["rec"])
+            sizes.append(saved["size"])
+            for k, v in saved["timer"].items():
+                timer[k] = timer.get(k, 0.0) + v
+            n_resumed += 1
+        else:
+            env_timer: dict[str, float] = {}
+            t_env = time.perf_counter()
+            env = environment(prep, seed)
+            env_timer["synth"] = time.perf_counter() - t_env
+            rec = evaluate_env(prep, env, env_timer)
+            size = {"seed": seed, "instances": env.meta["counts"]["vuln_instances"],
+                    "actions": env.meta["graph"]["actions"],
+                    "candidates_observed": len(on_path_instances(env.observed.graph)),
+                    "candidates_true": len(env.on_path)}
+            # write through a JSON round trip so fresh and resumed records are identical
+            text = dumps({"rec": rec, "size": size, "timer": env_timer})
+            tmp = ck_file.with_suffix(".tmp")
+            tmp.write_text(text, encoding="utf-8")
+            tmp.replace(ck_file)
+            saved = json.loads(text)
+            envs.append(saved["rec"])
+            sizes.append(saved["size"])
+            for k, v in env_timer.items():
+                timer[k] = timer.get(k, 0.0) + v
         if n_done % 10 == 0 or n_done == len(exp.seeds()):
             log(f"[{exp.name}] {n_done}/{len(exp.seeds())} environments, "
                 f"{time.time() - t_loop:.1f}s")
@@ -492,7 +553,6 @@ def run(exp_path: Path, out_root: Path = Path("runs"), log=print) -> Path:
     t_stats = time.perf_counter()
     results["stats"] = statistics(results, exp.cfg, stream(exp.seeds()[0], "bootstrap"))
     timer["stats"] = time.perf_counter() - t_stats
-    out_dir = Path(out_root) / exp.name
     out_dir.mkdir(parents=True, exist_ok=True)
     text = dumps(results)
     (out_dir / "results.json").write_text(text, encoding="utf-8")
@@ -533,7 +593,8 @@ def run(exp_path: Path, out_root: Path = Path("runs"), log=print) -> Path:
               "seconds_total": {k: round(v, 3) for k, v in sorted(timer.items())},
               "seconds_per_env": {k: round(v / n_env, 4) for k, v in sorted(timer.items())
                                   if k != "stats"},
-              "graph_sizes": _size_summary(sizes)}
+              "graph_sizes": _size_summary(sizes),
+              "environments_resumed": n_resumed}
     (out_dir / "timing.json").write_text(dumps(timing), encoding="utf-8")
     log(f"[{exp.name}] wrote {out_dir} results_sha256={results_sha}")
     return out_dir

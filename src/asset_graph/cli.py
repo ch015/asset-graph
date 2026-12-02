@@ -45,7 +45,7 @@ def _run(args) -> int:
     from asset_graph.eval.report import render
     from asset_graph.eval.runner import run
 
-    out_dir = run(Path(args.experiment), Path(args.out))
+    out_dir = run(Path(args.experiment), Path(args.out), resume=args.resume)
     print()
     print(render(out_dir), end="")
     return 0
@@ -104,6 +104,9 @@ def build_parser() -> argparse.ArgumentParser:
     r = sub.add_parser("run", help="run an experiment and print the report")
     r.add_argument("experiment")
     r.add_argument("--out", default="runs")
+    r.add_argument("--resume", action="store_true",
+                   help="reuse finished environments from <out>/<name>/checkpoint/ "
+                        "(same experiment file and clean commit only)")
     r.set_defaults(func=_run)
 
     sw = sub.add_parser("sweep", help="run a noise sweep (rho*, DESIGN.md §7.5)")
