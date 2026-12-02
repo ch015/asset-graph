@@ -37,8 +37,8 @@ def template(scan_paths: list[Path], k8s_paths: list[Path]) -> str:
         "crown_jewels:",
         "  - id: example-data            # rename: what an attacker must not reach",
         "    value: 10                   # relative importance",
-        f"    hosts: [\"{wl_ids[0] if wl_ids else 'namespace/Kind/name'}\"]"
-        "   # workloads holding it (globs allowed)",
+        "    hosts: []                   # fill in: workloads holding it, e.g. "
+        "[\"data/StatefulSet/db\"] (globs allowed)",
         "    # k8s_secrets: [\"namespace/secret-name\"]",
         "    # aws_arns: [\"arn:aws:s3:::bucket-name\"]   # needs --aws-iam",
         "",

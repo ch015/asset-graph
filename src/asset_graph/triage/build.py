@@ -52,11 +52,21 @@ class Image:
     label: str
     keys: ImageKeys
     artifacts: list[scans.Artifact]
-    findings: dict[tuple[str, str, str], scans.Finding]  # (vuln, package, version)
+    findings: dict[tuple[str, str, str], scans.Finding]  # (vuln, package key, "")
 
     @property
     def scanned(self) -> bool:
         return any(a.has_vulnerability_data for a in self.artifacts)
+
+
+def _package_key(f: scans.Finding) -> str:
+    """Package identity across scanners: the package URL without qualifiers and subpath
+    (Grype says `log4j-core`, Trivy `org.apache.logging.log4j:log4j-core`; both give the
+    purl `pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1`). Review v0.3 m-01."""
+    p = (f.purl or "").split("#", 1)[0].split("?", 1)[0]
+    if p.startswith("pkg:") and "/" in p:
+        return p
+    return f"{f.package}@{f.version}"
 
 
 def _merge_images(artifacts: list[scans.Artifact]) -> list[Image]:
@@ -70,7 +80,7 @@ def _merge_images(artifacts: list[scans.Artifact]) -> list[Image]:
         target.keys.digests |= a.keys.digests
         target.artifacts.append(a)
         for f in a.findings:
-            key = (f.vuln_id, f.package, f.version)
+            key = (f.vuln_id, _package_key(f), "")
             old = target.findings.get(key)
             if old is None:
                 target.findings[key] = f
@@ -199,6 +209,11 @@ def build_model(inp: Inputs, fd: feeds.FeedData, records_for, log=print) -> tupl
             if im is None:
                 unscanned.append({"workload": w.id, "image": img})
             else:
+                if (match_score(keys, im.keys) == 1 and keys.digests and im.keys.digests):
+                    warnings.append(f"{w.id}: image {img} matched the scan of {im.label} by "
+                                    "tag only; the running image has a different digest, so "
+                                    "the scan may be of another build (rescan the running "
+                                    "digest)")
                 comps[w.id].append(im)
                 used_images.add(id(im))
     for xw in ctx.workloads:
@@ -594,8 +609,13 @@ def run_triage(inp: Inputs, feeds_dir: Path, offline: bool, method: str = DEFAUL
         if age > 7:
             stale.append(f"{p['feed']} data is {age} days old; run `asset-graph feeds update`")
     warnings = model.warnings + stale
-    if fd.offline:
-        warnings.append("offline: KEV/EPSS/CVSS come from the scanner output only (if present)")
+    if fd.offline and lock is None:
+        warnings.append("offline without cached feeds: KEV/EPSS/CVSS come from the scanner "
+                        "output only (if present)")
+    elif fd.offline:
+        asof = ", ".join(f"{p['feed']} {p['taken_at']}" for p in fd.provenance[:2])
+        warnings.append(f"offline: using cached feeds ({asof}); CVE records only from the "
+                        "local cache")
     return {
         "tool": {"name": "asset-graph", "version": asset_graph.__version__,
                  "impact_rules": IMPACT_RULES_VERSION},
