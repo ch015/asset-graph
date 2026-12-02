@@ -1,10 +1,130 @@
 # asset-graph
 
-> **상태: v0.2 (연구용 구현).** 점수 기반 기준선, 그래프 기반 우선순위 방법, 오라클, 관측 노이즈와 규칙 불일치, 통계 검정이 동작합니다. **확증 실험은 아직 하지 않았습니다.** 사전 등록은 초안 상태이고 서명 태그가 없습니다. 아래 ["v0.2에서 되는 것과 안 되는 것"](#v02에서-되는-것과-안-되는-것)을 먼저 보세요. 설계 전체는 [DESIGN.md](DESIGN.md)에 있습니다.
+> **상태: v0.3.** 내 컨테이너 스캔과 Kubernetes·클라우드 인벤토리로 **"무엇을 먼저 패치할지"**를 계산하는 `asset-graph triage`가 동작합니다. 로컬 kind 클러스터에 실제 공개 이미지를 배포하고 Syft·Grype·Trivy로 스캔해 끝까지 돌려 확인했습니다([검증 기록](docs/validation/kind-lab.md)). 원격·운영 클러스터와 실제 AWS 계정에서는 검증하지 않았습니다. 아래 ["안 되는 것"](#안-되는-것)을 먼저 보세요. 연구 벤치마크(합성 환경에서 우선순위 방법 비교)는 [뒤쪽](#연구-벤치마크)에 있습니다.
 
-자산, 신원, 권한, 취약점을 **하나의 공격 그래프**로 모델링해 공격 경로를 찾고 위험 우선순위를 매기는 연구 라이브러리입니다. 합성 클라우드 환경 생성기가 들어 있어서, 정답을 아는 환경에서 우선순위 방법을 재현 가능하게 비교할 수 있습니다.
+스캐너는 취약점 목록을 줍니다. asset-graph는 그 목록에 **인터넷 노출, 네트워크 정책, ServiceAccount·RBAC, IAM 역할 위임, 중요 자산 위치**를 붙여 공격 그래프를 만들고, 진입점에서 중요 자산으로 가는 경로 위에 있는 취약점을 앞에 둡니다. 각 항목에는 이유(경로, CISA KEV, EPSS, CVSS, 진입점까지 단계 수)와 수정 버전이 붙습니다. 공격 코드는 없고, 모델링하는 시스템에 트래픽을 보내지 않습니다. **자기 환경이거나 명시적 권한을 받은 환경에만 쓰세요.**
 
-## 빠른 시작
+## 내 데이터로 5분 안에 써 보기
+
+필요한 것: [uv](https://docs.astral.sh/uv/)(또는 pipx), 이미지 스캔 결과 1개 이상. Kubernetes를 쓰면 `kubectl` 읽기 권한.
+
+```bash
+# 1. 설치 (CLI 하나: asset-graph)
+uv tool install git+https://github.com/ch015/asset-graph      # 또는: pipx install git+https://github.com/ch015/asset-graph
+asset-graph --version                                          # 0.3.0
+
+# 2. 스캔 (이미 있으면 건너뜀). Grype·Trivy JSON, CycloneDX·SPDX SBOM을 받습니다
+grype <이미지> -o json > web.grype.json                         # 이미지마다 1개
+#    trivy image --format json -o web.trivy.json <이미지>       # Trivy도 됩니다
+
+# 3. (Kubernetes) 클러스터 객체 수집: kubectl get만 실행, Secret은 요청하지 않음
+asset-graph collect-k8s --context <kubeconfig 컨텍스트> --out cluster.json
+
+# 4. 맥락 파일: 찾은 워크로드 목록이 든 초안을 만들고 중요 자산을 적습니다
+asset-graph context-template --k8s cluster.json --scan web.grype.json > context.yaml
+$EDITOR context.yaml
+
+# 5. 우선순위 계산 (처음 한 번 KEV·EPSS를 내려받음, 약 5 MB + 스캔에 나온 CVE 레코드)
+asset-graph triage --update-feeds --scan web.grype.json --k8s cluster.json \
+    --context context.yaml --out report/
+open report/report.html                                        # 또는 report/report.md
+```
+
+출력(`--out` 디렉터리):
+
+| 파일 | 내용 |
+|---|---|
+| `report.html` | 단일 HTML(스크립트 없음). "먼저 고칠 패키지" 표, 상위 100개 항목과 경로, 커버리지(스캔이 없는 이미지), 데이터 출처·sha256 |
+| `report.md` | 같은 내용의 Markdown(상위 30개) |
+| `patch-list.json` | 모든 항목(순위, CVE, 패키지, 수정 버전, 워크로드, 이미지, KEV·EPSS·CVSS와 출처, 경로, 이유), 패키지 단위 묶음, 절단 집합, 입력·피드 sha256 |
+| `patch-list.csv` | 항목 표(스프레드시트용, 수식 주입 방지 처리) |
+| `graph.graphml` | 공격 그래프(사실 = 노드, 간선 = 규칙·인스턴스·p̂). Gephi·yEd·NetworkX에서 열림 |
+| `feeds.lock.json` | 이번 결과에 쓴 KEV·EPSS·CVE 데이터의 URL, 날짜, sha256 |
+
+CI에서 쓰기: `--fail-on kev-on-path`(또는 `any`, `on-path`, `kev`, `cut-set`)이면 조건에 맞는 항목이 있을 때 종료 코드 1. **종료 코드: 0 성공, 1 `--fail-on` 일치, 2 입력·사용법 오류, 3 데이터 피드 오류.** 모든 명령에 `--help`가 있습니다.
+
+스캔만 있어도 돕니다(`asset-graph triage --scan *.json`). 다만 노출·중요 자산 정보가 없으면 경로를 계산할 수 없어서 점수 순서(KEV → EPSS ≥ 90백분위 → CVSS → EPSS)로 정렬하고, 그렇다고 경고합니다. 네트워크 없이 돌리려면 `--offline`(받아 둔 피드가 있으면 그것을, 없으면 스캐너가 적은 CVSS·EPSS·KEV를 씀).
+
+### 맥락 파일
+
+스캐너와 Kubernetes가 알려 주지 않는 것만 적습니다. 모든 키는 선택이고, 모르는 키는 오류입니다(오타가 그래프를 조용히 바꾸지 않도록).
+
+```yaml
+version: 1
+crown_jewels:                       # 공격자가 닿으면 안 되는 것
+  - id: customer-db
+    value: 10                       # 상대 중요도 (> 0)
+    hosts: ["data/StatefulSet/db"]  # 이 워크로드에서 코드 실행 = 침해 (글롭 가능)
+    k8s_secrets: ["data/db-credentials"]          # 이 Secret을 읽을 수 있는 신원 = 침해
+    aws_arns: ["arn:aws:s3:::example-reports"]    # 이 리소스를 읽을 수 있는 IAM 신원 (--aws-iam 필요)
+credentials:                        # 자격 증명이 어디 있는지
+  - k8s_secret: app/db-credentials
+    identity: db:app-user           # 임의 신원 이름; crown_jewels[].readers로 연결
+exposure:
+  internet_facing: ["vm/billing"]   # 자동 탐지(Service LoadBalancer/NodePort, Ingress, HTTPRoute)에 더함
+  not_internet_facing: ["web/Deployment/admin"]
+workloads:                          # Kubernetes 밖 호스트
+  - {id: vm/billing, zone: dmz, internet_facing: true, images: ["registry.example/billing:1.4"]}
+zones:
+  flows: [[dmz, k8s]]               # 구역 간 도달 (같은 구역 안은 기본 허용)
+entry_points: {internet: 1.0, phish: {"aws:user/alice": 0.2}}
+```
+
+워크로드 ID는 `<네임스페이스>/<종류>/<이름>`입니다. AWS IAM은 `aws iam get-account-authorization-details --output json > iam.json`(읽기 전용 권한으로 직접 실행)의 출력을 `--aws-iam`으로 넘깁니다. asset-graph는 AWS를 호출하지 않습니다.
+
+### 무엇을 어떻게 모델링하나
+
+- **노출**: LoadBalancer·NodePort·externalIPs Service, Ingress·HTTPRoute 뒤 Service가 고르는 Pod.
+- **네트워크**: NetworkPolicy가 없으면 모든 Pod 간 허용(Kubernetes 기본값), 있으면 `from` 피어만. 포트는 무시합니다.
+- **신원**: 토큰이 마운트된 Pod는 ServiceAccount 권한을 얻습니다. 클러스터 범위 RBAC의 알려진 권한 상승 경로(워크로드 생성, Secret 읽기, 바인딩 생성, impersonate, escalate/bind 등)는 cluster-admin으로 가는 간선이 됩니다. IRSA 주석·OIDC 신뢰는 AWS 역할로 가는 간선이 됩니다.
+- **AWS 권한**: Allow만 보고 Deny·경계·SCP·조건은 무시합니다. 즉 **실제로는 막힌 경로를 보여 줄 수는 있어도 있는 경로를 숨기지는 않는 쪽**으로 근사합니다.
+- **신호**: CVSS·CWE는 CVE JSON 5 레코드(없으면 스캐너 값), EPSS·KEV는 현재 피드. 항목마다 어느 출처를 썼는지 `signal_sources`에 남습니다.
+- **기본 순서 방법**: `G-exposure-hop`(진입점에서 가까운 순, 같으면 KEV·EPSS·CVSS). 합성 벤치마크에서 오라클을 뺀 방법 중 가장 높았던 방법이라 기본값으로 골랐습니다. 실제 환경에서 더 낫다는 측정은 없습니다. `--method G-reach`(중요 자산 경로 위 먼저), `G-mincut`, `B-combo`(점수만) 등을 고를 수 있습니다.
+
+규칙의 전체 정의와 한계는 [DESIGN.md §18](DESIGN.md#18-실사용-모드-triage-v03)에 있습니다.
+
+### 처리량
+
+`scripts/bench_triage.py`가 만든 입력(Kubernetes 객체 + 이미지별 Grype 형식 JSON, `--offline`)으로 잰 값입니다. Apple Silicon 노트북 1대, Python 3.12, 단일 프로세스, 2026-12-02. 실행마다 10~30% 달라집니다.
+
+| 규모 | 입력 크기 | 그래프(사실 / 간선) | triage(읽기·그래프·순위·설명) | 출력 5종 쓰기 | 전체 | 최대 메모리 |
+|---|---|---|---|---|---|---|
+| 워크로드 200, 이미지 40, 인스턴스 20,000 | 1.7 MB | 869 / 9,752 | 0.6 s | 1.0 s | 1.8 s | 0.22 GB |
+| 워크로드 2,000, 이미지 400, 인스턴스 600,000 | 48.9 MB | 8,669 / 252,153 | 20.5 s | 38.8 s | 61 s (초당 약 9,800 인스턴스) | 3.7 GB |
+
+- 경로 설명은 상위 500개 항목에만 씁니다(`--paths`, `-1`이면 전부). 그 이상은 시간과 메모리가 늘어납니다.
+- 실제 피드를 쓰면 처음 한 번 스캔에 나온 CVE 레코드를 받습니다. kind 랩(CVE 863개)에서 약 18초였고, 그 뒤에는 캐시를 씁니다.
+- 큰 입력의 메모리는 대부분 JSON 결과(인스턴스마다 한 항목)입니다. 입력 파일 하나는 2 GiB까지 받습니다.
+
+### 실사용 검증
+
+**"실사용 검증됨"이라고 쓰는 범위**: 로컬 kind 클러스터(Kubernetes v1.37.0)에 실제 공개 이미지 5개(httpd 2.4.49, tomcat 9.0.30, redis 6.0.5, nginx 1.18.0, postgres 12.2, 모두 digest 고정)를 배포하고, 고정 digest의 Syft 1.57.2·Grype 0.122.1·Trivy 0.77.0 컨테이너로 SBOM·스캔을 만든 뒤 `collect-k8s` → `triage --update-feeds`(실제 KEV·EPSS·CVE 레코드 다운로드)를 끝까지 돌렸습니다. 명령, 버전, 출력 일부는 [docs/validation/kind-lab.md](docs/validation/kind-lab.md)에 있습니다. 같은 절차는 `scripts/kind-lab.sh <출력 디렉터리>` 하나로 다시 돌릴 수 있습니다(docker, kind, kubectl 필요).
+
+| 기능 | 확인한 대상 | 상태 |
+|---|---|---|
+| Grype JSON, Trivy JSON, CycloneDX(Grype가 SBOM에서 만든 취약점 포함), SPDX(Syft) 읽기 | 위 실제 도구의 실제 출력 | ✅ 실사용 검증 |
+| `collect-k8s`, Kubernetes 노출·NetworkPolicy·RBAC·IRSA 주석 해석 | 로컬 kind 클러스터 | ✅ 실사용 검증(로컬). 원격·운영 클러스터 ⚠️ 미검증 |
+| `feeds update`(KEV·EPSS·CVE 레코드 다운로드와 sha256 기록) | 실제 공개 피드 | ✅ 실사용 검증 |
+| AWS IAM 내보내기 해석 | 손으로 쓴 예제 파일과 테스트 fixture | ⚠️ 합성 입력으로만 확인. 실제 계정 내보내기로는 검증 안 함 |
+| `--cve-bulk`(cvelistV5 일일 아카이브 약 0.7 GB) | 코드 경로는 연구용 리더와 같음 | ⚠️ triage 경로로는 실행해 보지 않음 |
+
+### 안 되는 것
+
+- **실제 AWS 계정, 원격·운영 Kubernetes 클러스터에서 검증하지 않았습니다.** AWS는 수집기가 없고 사용자가 내보낸 파일만 읽습니다.
+- AWS 권한은 Allow 문만 봅니다(Deny, 권한 경계, SCP, 조건 무시). 리소스 정책(S3 버킷 정책 등), 보안 그룹, VPC 경로는 읽지 않습니다. GCP·Azure IAM은 지원하지 않습니다.
+- Kubernetes: 포트 단위 NetworkPolicy, 네트워크 플러그인의 실제 집행 여부, 서비스 메시 정책, 노드 공개 여부는 모릅니다. 컨테이너 탈출(privileged, hostPath)과 노드 권한은 모델에 없습니다. Gateway API는 HTTPRoute만 읽습니다.
+- 클러스터 1개만 다룹니다(여러 `--k8s` 파일을 주면 한 클러스터로 합쳐 봅니다).
+- SBOM만으로 취약점을 매칭하지 않습니다(스캐너가 할 일). CVE ID가 없는 항목(DSA/DLA 등)은 순위 없이 따로 보고합니다.
+- 기본 방법이 실제 환경에서 더 낫다는 측정은 없습니다. 정답이 없는 실제 환경의 순서는 평가하지 않았습니다(합성 벤치마크 근거만 있음).
+- 패키지 버전 비교를 하지 않아서 "먼저 고칠 패키지" 표의 수정 버전은 스캐너가 준 목록을 그대로 보여 줍니다.
+- SARIF 출력, 컨테이너 이미지 배포, PyPI 배포는 없습니다.
+- 연구 쪽의 안 되는 것은 아래 ["연구: 되는 것과 안 되는 것"](#연구-되는-것과-안-되는-것)에 있습니다.
+
+## 연구 벤치마크
+
+아래는 v0.1~v0.2의 연구 라이브러리 부분입니다. 합성 클라우드 환경 생성기로 정답을 아는 환경을 만들고, 같은 평가기에서 우선순위 방법을 재현 가능하게 비교합니다. **이 절의 모든 수치는 합성 진리 그래프 기준이며 실제 조직의 위험이 아닙니다.** 설계 전체는 [DESIGN.md](DESIGN.md)에 있습니다.
+
+### 빠른 시작 (연구 벤치마크)
 
 필요한 것: [uv](https://docs.astral.sh/uv/)(검증한 버전 0.12.19), git. Python은 uv가 `.python-version`(3.12)에 맞춰 준비합니다. 지원 런타임은 **CPython 3.12, 3.13, 3.14**입니다. 비밀값이나 API 키는 필요 없습니다(`.env_template` 참고).
 
@@ -32,7 +152,7 @@ B-random          ...
 
 같은 커밋에서 다시 실행하면 `results.json`의 sha256(`results_sha256`)이 같습니다. CI가 이 검사를 합니다.
 
-## 실데이터로 실행 (네트워크 필요)
+### 실데이터로 실행 (네트워크 필요)
 
 실험 파일은 t₀ = 2025-04-01, Δ = 180일의 **실제 시점 스냅샷**(KEV git 커밋, EPSS 일자 파일, cvelistV5 일일 릴리스)을 씁니다. 환경은 합성이고, 구성 요소에 붙는 CVE와 그 CVSS·EPSS·KEV 값만 실데이터입니다.
 
@@ -52,11 +172,11 @@ uv run asset-graph run experiments/large-sample.yaml           # multi-account-l
 - 시간은 Apple Silicon 노트북 1대(Python 3.12, 단일 프로세스)에서 잰 값입니다.
 - `experiments/confirm-mid.yaml`과 `confirm-mid-sweep.yaml`은 **확증 실험**입니다. 사전 등록 태그 `prereg-v1`이 없으면 실행기가 거부합니다. v0.2에서는 돌리지 않았습니다.
 
-## v0.2 실측 결과와 읽는 법
+### v0.2 실측 결과와 읽는 법
 
 모든 수치는 독립 구현 검토(v0.2)의 수정을 반영한 코드를 새로 clone한 작업 트리(수정 없음, 매니페스트 `dirty: false`)에서 낸 값입니다. `small-startup`·스윕·`multi-account-large`는 커밋 `ebb6302`, `mid-enterprise` 예비는 `52aeab7`입니다(둘 사이의 변경은 BCa가 정의되지 않을 때의 CI 대체뿐이며, `e1-small-ref`를 두 커밋에서 돌려 같은 해시 `e700e8d5…`를 확인했습니다). 검토 수정(M-01·M-02)은 요인 설계의 점수 정의를 DESIGN.md §9.4대로 고쳤고, 그래서 `G-factor-*`와 `G-privesc`의 값이 이전 판 README와 다릅니다. 다른 방법의 값은 그대로입니다. 진리 모델 계수는 v0.1 임시값이고, τ_e·κ 보정은 하지 않았습니다("조정 없음" 조건). **모든 결과는 합성 진리 그래프 기준이며 실제 조직의 위험이나 실제 방법 우열이 아닙니다.** 어느 결과도 확증 검정이 아닙니다. `small-startup` 결과는 탐색 셀이고, `mid-enterprise` 결과는 사전 등록 전의 예비 실험입니다.
 
-### AURRC / RR@10 (환경 평균)
+#### AURRC / RR@10 (환경 평균)
 
 | 방법 | small, 노이즈 없음 (E0) | small, 기준 노이즈 T-A | small, T-B | small, T-C | mid 예비 (N = 30), T-A |
 |---|---|---|---|---|---|
@@ -81,7 +201,7 @@ uv run asset-graph run experiments/large-sample.yaml           # multi-account-l
 - `mid-enterprise` 예비: 환경 30개(시드 2000~2029), 환경당 VulnInstance 평균 2,019개, 해시 `080b9985…`, 361초, 최대 메모리 0.79 GB.
 - 전체 표(방법 23개, k₅₀·P@k·WPR@k·PCR@k·NG@k 포함)는 `uv run asset-graph report runs/<실험>`으로 봅니다.
 
-### 통계 요약 (HL 추정치와 BCa 95% CI, AURRC)
+#### 통계 요약 (HL 추정치와 BCa 95% CI, AURRC)
 
 | 항목 | small E0 | small 기준 노이즈 T-A | mid 예비 |
 |---|---|---|---|
@@ -101,11 +221,11 @@ uv run asset-graph run experiments/large-sample.yaml           # multi-account-l
 - 진리 모델 T-B/T-C에서도 방법 간 순위는 T-A와 대체로 같고 값만 조금 낮았습니다. small 환경에서는 진리 확률보다 그래프 구조가 결과를 더 크게 좌우한다는 뜻입니다.
 - WPR@k는 대부분의 방법에서 0.7~1.0입니다. ε_MC(R(G\*) 표준오차의 2배)가 단일 패치 효과보다 큰 경우가 많아서이며, 오라클도 0.3~0.7입니다(정의 재검토는 사전 등록 결정 항목 C8).
 
-### 균등 추출 민감도 (small, 기준 노이즈, T-A)
+#### 균등 추출 민감도 (small, 기준 노이즈, T-A)
 
 `e1-small-uniform`: 층화 대신 풀 전체에서 균등 추출(환경당 L1 비율 0.5%, L2 0.03%; 층화 조건은 3.2%, 1.8%). 커밋 `ebb6302`, 139초, 해시 `5e687a04…`. AURRC / RR@10: B-cvss 0.416 / 0.279, B-epss 0.108 / 0.045, B-combo 0.274 / 0.088, G-reach 0.468 / 0.350, G-mincut 0.521 / 0.481, G-greedy 0.483 / 0.379, G-greedy-noepss 0.517 / 0.465, O-greedy 0.618 / 0.633. Δ_filter 0.190 [0.167, 0.212], Δ_order 0.005 [0.002, 0.011]. KEV·이후 등재 CVE가 거의 없으면 EPSS·KEV 신호가 가진 정보가 줄어 B-epss와 B-combo가 떨어지고, 그래프 방법의 이득은 여전히 대부분 경로 필터에서 나옵니다.
 
-### ρ_miss 스윕 (H4 형식, mid 예비)
+#### ρ_miss 스윕 (H4 형식, mid 예비)
 
 `pilot-mid-sweep`: mid-enterprise, T-A, η = 0.1, 시드 2000~2029(N = 30, 제외 0), 397초, 해시 `02636efa…`(검토 수정 전후 같음: G-greedy와 B-combo만 쓴다). 같은 환경 시드에서 ρ_miss만 바꿨고, G\*는 ρ에 따라 바뀌지 않습니다(그래서 B-combo AURRC는 모든 ρ에서 0.0178로 같습니다).
 
@@ -116,7 +236,7 @@ uv run asset-graph run experiments/large-sample.yaml           # multi-account-l
 
 첫 교차 ρ\* = 0.79(교차 2회), 부트스트랩 95% 구간 [0.59, ∞) → H4 규칙 결과 "부분 지지"(점추정만 (0, 0.9] 안). ρ = 0.8~0.9에서 D가 0 근처를 오가므로 교차 시점은 불안정합니다. 예비 실험이며 확증 판정이 아닙니다.
 
-### 계산 예산 실측 (DESIGN.md §9.6)
+#### 계산 예산 실측 (DESIGN.md §9.6)
 
 | 프로파일 | 환경당 VulnInstance / 간선 | 경로 위 후보 \|C\| (Ĝ / G\*) | M_sel, K_g | G-greedy 환경당 | O-greedy 환경당 | 환경당 전체(모든 방법 + 평가) |
 |---|---|---|---|---|---|---|
@@ -128,7 +248,7 @@ uv run asset-graph run experiments/large-sample.yaml           # multi-account-l
 
 설계 추정(§9.6)은 mid의 1방법 환경당 약 100초였습니다. 벡터화 전파와 후보 일괄 평가로 실측은 이보다 훨씬 작습니다. `multi-account-large` 3개 환경은 1,282초(최대 메모리 1.35 GB)였습니다. 설계의 N = 30은 같은 기기에서 약 3.6시간으로 추정되어 30분 실행 상한을 넘으므로 돌리지 않았습니다. 이 프로파일에서는 K = 50개 패치로 줄일 수 있는 위험 자체가 작습니다(O-greedy AURRC 0.005, 다른 방법 ≤ 0.001, 해시 `89d5e4f2…`). 인스턴스가 약 19,000개라 예산 50은 0.3%에 불과하기 때문입니다.
 
-## v0.2에서 되는 것과 안 되는 것
+### 연구: 되는 것과 안 되는 것
 
 | 구분 | 되는 것 (v0.2) | 아직 안 되는 것 |
 |---|---|---|
@@ -142,24 +262,24 @@ uv run asset-graph run experiments/large-sample.yaml           # multi-account-l
 | 사전 등록 | 초안([docs/prereg/](docs/prereg/)), 변경 기록, 확증 실험 파일, 태그 없이는 확증 실행 거부 | **서명 태그 `prereg-v1`**(소유자의 키와 검토가 필요), OSF 등록, **확증 실험 H1·H3·H4 실행** |
 | 사람 판정 | 영향 유형 라벨링 표본·양식·점수 도구(`label-sample`, `label-score`), [라벨링 안내](docs/labeling-guide.md), [노출 기록](docs/exposure-log.md) | **2인 독립 라벨링과 κ**(사람 작업, 미완). 그래서 분류표 오분류율은 미측정 |
 | 규모 | `multi-account-large` 시간 측정 표본 3개 환경 | 설계의 N = 30(30분 실행 상한을 넘음), 10⁶ 노드(RQ4) |
-| 입력·랩 | 합성 환경 | CycloneDX SBOM, Cartography 가져오기, 의도적 취약 랩(RQ5), 컨테이너 |
+| 입력·랩 | 합성 환경. 실제 입력(SBOM·스캔·Kubernetes·IAM)은 triage 모드가 받음(위) | 실제 입력을 정답 있는 평가에 쓰는 경로(정답이 없음), Cartography 가져오기, 의도적 취약 랩(RQ5) |
 | LLM | 해당 없음. 이 프로젝트에는 LLM 방법이 없습니다. **실제 모델 결과 없음** | — |
-| 기타 | CLI `fetch`·`synth`·`run`·`sweep`·`report`·`label-sample`·`label-score`, 실행 매니페스트, 비밀 패턴 검사와 린트 | 선행 연구 체계적 조사(§5) |
+| 기타 | CLI `fetch`·`synth`·`run`(`--resume`: 중단 후 이어 가기, 결과 동일)·`sweep`·`report`·`label-sample`·`label-score`, 실행 매니페스트, 비밀 패턴 검사와 린트 | 선행 연구 체계적 조사(§5) |
 
-## 연구 질문
+### 연구 질문
 
 > 같은 패치 예산에서, 그래프 기반 우선순위(도달 가능성, 권한 상승 경로, 노출)는 CVSS 단독, EPSS 단독, CVSS+EPSS+KEV 조합보다 **합성 진리 그래프에서** 중요 자산으로 가는 공격 경로를 더 많이 끊는가? 그 이득은 경로 위 취약점 비율, 인벤토리 누락, 방어자 규칙과 실제 공격 가능성의 불일치에 따라 어떻게 달라지는가?
 
 관측이 완전하면 그래프 방법이 이기는 것은 구성상 당연합니다. 그래서 이 프로젝트는 "이기는가"보다 **"어떤 조건까지 이득이 남는가"**를 측정합니다. 세부 질문(RQ1~RQ5)과 사전 등록 가설은 [DESIGN.md §2](DESIGN.md#2-연구-질문-research-questions)에 있습니다.
 
-## 접근 방식
+### 접근 방식
 
 1. **합성 환경 생성**: 시드로 결정되는 생성기가 네트워크, 워크로드, 소프트웨어 구성 요소, 신원, 권한, 중요 자산을 만듭니다. 구성 요소에는 **실제 공개 CVE와 그 CVSS/EPSS/KEV 값**을 붙입니다. 값은 기준 시점 t₀에 실제로 존재했던 데이터 스냅샷에서 읽습니다.
 2. **진리와 관측의 분리**: 진리 그래프 G\* = R\*(W\*)와 방어자 관측 그래프 Ĝ = R̂(Ŵ)를 따로 만듭니다. Ŵ는 구조 관계를 ρ_miss로 지우고 ρ_spur로 더한 인벤토리이고, R\*는 방어자 규칙 R̂에서 일부 간선을 막고(R_false) 숨은 규칙(R_hidden)을 더한 것입니다. 우선순위 방법은 Ĝ만 받습니다. 이 규칙은 정적 import 검사 테스트로 강제합니다.
 3. **우선순위 비교**: 각 방법이 패치할 CVE 인스턴스 순서를 정합니다.
 4. **평가**: 진리 그래프에서 몬테카를로 공격자 시뮬레이션(공통 난수)으로 중요 자산 침해 위험이 얼마나 줄었는지 측정합니다. 선택용(`select`)과 채점용(`eval`) 난수 세계는 분리합니다.
 
-## 핵심 지표
+### 핵심 지표
 
 | 지표 | 의미 | v0.2 |
 |---|---|---|
@@ -189,9 +309,12 @@ src/asset_graph/
   oracle/      O-greedy, O-exact (G*만 사용)
   eval/        지표, 실행기, ρ 스윕, 통계·판정 규칙, 보고서
   labeling.py  영향 유형 라벨링 도구
+  triage/      실사용 모드: 스캔·SBOM·Kubernetes·IAM·맥락 파일 읽기, 피드, 그래프, 순위, 보고서, 수집기
   cli.py
 rules/ profiles/ experiments/   규칙과 변형, 생성기 프로파일 3종, 실험 정의
-docs/                           사전 등록 초안, 노출 기록, 라벨링 안내
+docs/                           사전 등록 초안, 노출 기록, 라벨링 안내, 실사용 검증 기록(validation/)
+examples/kind-lab/              kind 검증 랩(매니페스트, 맥락 파일, 손으로 쓴 IAM 예제)
+scripts/                        kind-lab.sh(실사용 검증), bench_triage.py(처리량), make_fixture.py, check_secrets.py
 data/manifest.yaml              실데이터 스냅샷 목록(파일은 커밋하지 않음)
 examples/fixture/               합성 fixture (scripts/make_fixture.py로 재생성)
 tests/                          누수·정보 흐름·결정론·전수 탐색 대조 테스트 포함
@@ -207,17 +330,20 @@ uvx pre-commit install                       # 선택: 계정 ID·키 형식 문
 
 CI(`.github/workflows/ci.yml`)는 Python 3.12/3.13/3.14에서 잠금 설치, 린트, 비밀 패턴 검사, 테스트, 샘플 2회 실행 해시 비교를 합니다. 비밀값을 쓰는 job이나 실데이터·무거운 job은 없습니다. `uv run pytest`도 CI와 같은 `ruff check .`를 실행합니다(`tests/test_lint.py`).
 
-CI 상태: 커밋 `2a89065`의 GitHub Actions CI는 세 job 모두 성공했습니다. v0.2 커밋의 원격 CI는 push 뒤에 확인합니다(미확인). Linux의 샘플 결과 해시가 macOS arm64 값과 같은지는 확인하지 못했습니다. CI는 같은 플랫폼 안에서 두 번 실행한 결과가 같은지만 검사합니다.
+무거운 실도구 검증(`.github/workflows/kind-lab.yml`: kind 클러스터, 이미지, Syft·Grype·Trivy, 실제 피드)은 **수동 실행(workflow_dispatch)** job입니다. 비밀값은 쓰지 않습니다.
+
+CI 상태: 커밋 `2a89065`의 GitHub Actions CI는 세 job 모두 성공했습니다. v0.3 커밋의 원격 CI와 수동 kind-lab job은 push 뒤에 확인합니다(미확인). Linux의 샘플 결과 해시가 macOS arm64 값과 같은지는 확인하지 못했습니다. CI는 같은 플랫폼 안에서 두 번 실행한 결과가 같은지만 검사합니다.
 
 ## 로드맵 요약
 
 | 버전 | 내용 |
 |---|---|
 | v0.1 | 스키마, 시점 스냅샷 fetch와 누수 검사, 소형 생성기, 점수 기반 기준선, 평가기 |
-| **v0.2 (현재)** | 그래프 방법, 오라클, T-B/T-C, 관측 노이즈·규칙 불일치, 프로파일 3종, 통계·판정 규칙, 계산량 실측, 예비 실험, 사전 등록 초안 |
+| v0.2 | 그래프 방법, 오라클, T-B/T-C, 관측 노이즈·규칙 불일치, 프로파일 3종, 통계·판정 규칙, 계산량 실측, 예비 실험, 사전 등록 초안 |
 | 사전 등록 | 소유자 검토와 서명 태그 `prereg-v1`, 그 뒤 확증 실험 |
-| v0.3 | T-A-corr, f_on 제어, RQ1·RQ2 확증 |
-| v0.4 | ρ_stale, RQ3, CycloneDX·Cartography 입력, 설정 조치 |
+| **v0.3 (현재)** | 실사용 모드 `triage`(스캔·SBOM·Kubernetes·IAM 입력, 현재 KEV·EPSS·CVE 피드, 보고서·JSON·CSV·GraphML, CI 종료 코드), kind 실사용 검증, 실행 이어 가기, `multi-account-large` N = 30 |
+| 다음 | T-A-corr, f_on 제어, RQ1·RQ2 확증(사전 등록 태그 뒤), 실제 클러스터·계정 사용자 피드백 |
+| v0.4 | ρ_stale, RQ3, Cartography 입력, 설정 조치 |
 | v0.5 | 의도적 취약 랩으로 준-외적 타당성(RQ5) |
 | v0.6~0.9 | 확장성(RQ4), 안정화 |
 | v1.0 | 벤치마크 동결과 기술 보고서 |
