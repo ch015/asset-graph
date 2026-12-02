@@ -180,10 +180,11 @@ def build_parser() -> argparse.ArgumentParser:
         "triage", help="rank your vulnerabilities by attack paths (your own data)",
         description="Rank the vulnerabilities in your scans by the attack paths your "
                     "inventory allows, and write reports. " + NOTICE)
-    t.add_argument("--scan", action="append", default=[], required=True, metavar="FILE",
-                   help="Grype JSON, Trivy JSON, CycloneDX JSON or SPDX 2.x JSON "
-                        "(repeat for each image)")
-    t.add_argument("--k8s", action="append", default=[], metavar="FILE",
+    t.add_argument("--scan", action="extend", nargs="+", default=[], required=True,
+                   metavar="FILE",
+                   help="Grype JSON, Trivy JSON, CycloneDX JSON or SPDX 2.x JSON, one per "
+                        "image (several files or a shell glob after one --scan, or repeat it)")
+    t.add_argument("--k8s", action="extend", nargs="+", default=[], metavar="FILE",
                    help="`kubectl get ... -o json` output or `asset-graph collect-k8s` output")
     t.add_argument("--context", metavar="FILE",
                    help="context YAML: crown jewels, exposure, zones (see README)")
@@ -225,8 +226,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     ct = sub.add_parser("context-template",
                         help="print a starter context YAML listing the workloads found")
-    ct.add_argument("--scan", action="append", default=[])
-    ct.add_argument("--k8s", action="append", default=[])
+    ct.add_argument("--scan", action="extend", nargs="+", default=[], metavar="FILE",
+                    help="scan or SBOM files (as for triage)")
+    ct.add_argument("--k8s", action="extend", nargs="+", default=[], metavar="FILE",
+                    help="Kubernetes object files (as for triage)")
     ct.set_defaults(func=_context_template)
 
     f = sub.add_parser("fetch", help="download data snapshots listed in a manifest (network)")

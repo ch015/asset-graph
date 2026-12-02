@@ -194,6 +194,22 @@ def test_cli_exit_codes(tmp_path, capsys):
     assert main(base + ["--out", str(tmp_path / "e"), "--method", "nope"]) == 2
 
 
+def test_scan_and_k8s_take_several_files_after_one_flag(tmp_path):
+    # README: `asset-graph triage --scan *.json` (a shell glob expands to several files)
+    f = fx.write_all(tmp_path / "in")
+    fd = fx.feeds_dir(tmp_path / "feeds", _records())
+    common = ["--k8s", str(f["cluster"]), "--context", str(f["context"]), "--feeds-dir",
+              str(fd), "--offline", "--quiet", "--format", "json"]
+    assert main(["triage", "--scan", str(f["httpd"]), str(f["redis"]), *common,
+                 "--out", str(tmp_path / "a")]) == 0
+    assert main(["triage", "--scan", str(f["httpd"]), "--scan", str(f["redis"]), *common,
+                 "--out", str(tmp_path / "b")]) == 0
+    a = json.loads((tmp_path / "a" / "patch-list.json").read_text(encoding="utf-8"))
+    b = json.loads((tmp_path / "b" / "patch-list.json").read_text(encoding="utf-8"))
+    assert {i["image"] for i in a["items"]} == {i["image"] for i in b["items"]}
+    assert len({i["image"] for i in a["items"]}) == 2
+
+
 def test_cli_help_for_every_command(capsys):
     for cmd in ["triage", "feeds", "collect-k8s", "context-template", "run", "fetch", "sweep",
                 "report", "synth", "label-sample", "label-score"]:

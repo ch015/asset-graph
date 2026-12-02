@@ -35,6 +35,8 @@ Triage mode: use asset-graph on your own environment.
 - SECURITY.md (private vulnerability reporting) and this changelog.
 
 ### Changed
+- `triage` and `context-template` take several files after one `--scan` or `--k8s`
+  (so `--scan *.json` works, as the README shows); repeating the flag still works.
 - `prioritize.graph.mincut_instances` is split out of `g_mincut` (same rankings).
 - Package description and README lead with the triage use; the research benchmark
   follows.
