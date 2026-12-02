@@ -365,6 +365,13 @@ def _min_cut(n: int, edges: list[tuple[int, int, float, int]], src: int, sink: i
 
 
 def g_mincut(obs: ObservedGraph, rng=None, max_pairs: int = 200) -> list[str]:
+    ranking = mincut_instances(obs, max_pairs)
+    patched = set(ranking)
+    return ranking + [i for i in g_reach(obs) if i not in patched]
+
+
+def mincut_instances(obs: ObservedGraph, max_pairs: int = 200) -> list[str]:
+    """The instances G-mincut puts first: the union of the per-pair cuts, in cut order."""
     g = obs.graph
     order, rank = _combo_rank(obs)
     patched: set[str] = set()
@@ -396,8 +403,7 @@ def g_mincut(obs: ObservedGraph, rng=None, max_pairs: int = 200) -> list[str]:
         new = sorted(insts, key=lambda i: rank[i])
         ranking += new
         patched |= set(new)
-    rest = [i for i in g_reach(obs) if i not in patched]
-    return ranking + rest
+    return ranking
 
 
 def _greedy(obs: ObservedGraph, rng, p: np.ndarray, m_sel: int, k_greedy: int) -> list[str]:
