@@ -6,7 +6,9 @@
 # Needs: docker (or a compatible engine), kind, kubectl, asset-graph on PATH (or AG=...).
 # Network: pulls the pinned images below and the Grype/Trivy vulnerability databases, and
 # triage downloads current KEV/EPSS/CVE records. Talks to no cluster except the kind cluster
-# it creates, and deletes that cluster at the end (KEEP=1 keeps it).
+# it creates, and deletes that cluster at the end (KEEP=1 keeps it). The cluster's
+# kubeconfig goes to <out-dir>/kubeconfig unless KUBECONFIG is set, so ~/.kube/config is
+# left alone.
 set -euo pipefail
 
 OUT=${1:?usage: scripts/kind-lab.sh <out-dir>}
@@ -37,6 +39,7 @@ IMAGES=(
 
 mkdir -p "$OUT/scans" "$OUT/cache/grype" "$OUT/cache/trivy"
 OUT=$(cd "$OUT" && pwd)
+export KUBECONFIG=${KUBECONFIG:-$OUT/kubeconfig}
 log() { printf '[kind-lab %s] %s\n' "$(date '+%H:%M:%S')" "$*"; }
 
 cleanup() {
