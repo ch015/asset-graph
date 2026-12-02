@@ -38,6 +38,29 @@ anything derived from it, follow the terms below.
   "© 2026 The MITRE Corporation. This work is reproduced and distributed with
   the permission of The MITRE Corporation."
 
+Data downloaded by `asset-graph feeds update` / `triage --update-feeds` (v0.3)
+-------------------------------------------------------------------------
+The same three sources at their current versions: the KEV JSON from
+cisagov/kev-data (or the cisa.gov feed), the current EPSS file from the EPSS
+data host (epss.empiricalsecurity.com), and individual CVE JSON 5 records
+from cvelistV5. They are stored in your feeds directory (default
+~/.cache/asset-graph/feeds), not in this repository. Reports that asset-graph
+writes contain KEV flags, EPSS scores and CVSS values from these sources and
+print the attribution lines above in their "Data" section; keep them if you
+share a report.
+
+Tools used by scripts/kind-lab.sh (pulled as pinned container images or
+downloaded by you; not redistributed here)
+-------------------------------------------------------------------------
+kind (Apache-2.0), Syft (Apache-2.0), Grype (Apache-2.0) and its vulnerability
+database (sources and terms listed by Anchore), Trivy (Apache-2.0) and its
+database. The lab deploys official Docker Hub images: httpd (Apache-2.0),
+nginx (BSD-2-Clause), redis 6.0 (BSD-3-Clause), postgres (PostgreSQL
+License), tomcat (Apache-2.0); each image also contains packages under their
+own licenses. examples/kind-lab/iam.json is hand-written (account ID
+111122223333 is the documentation example ID); it is not an export of a real
+account.
+
 Software dependencies (installed by uv, not vendored)
 -----------------------------------------------------
 numpy (BSD-3-Clause and bundled permissive licenses), PyYAML (MIT),

@@ -1,0 +1,30 @@
+name: kind-lab
+
+# Heavy end-to-end triage validation (DESIGN.md §18.5). Manual only: it pulls container
+# images, the Grype/Trivy databases and current KEV/EPSS/CVE data. No secrets are used;
+# the only cluster it touches is the throwaway kind cluster it creates on the runner.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  kind-lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - name: Install asset-graph as a tool (as in the README)
+        run: uv tool install . && asset-graph --version
+      - name: Install kind v0.33.0 (sha256 checked)
+        run: |
+          curl -sSLo kind https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64
+          echo "aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d  kind" | sha256sum -c -
+          chmod +x kind && sudo mv kind /usr/local/bin/kind
+      - name: Run the lab
+        run: scripts/kind-lab.sh "$RUNNER_TEMP/lab"
+      - name: Show the report
+        if: always()
+        run: head -c 20000 "$RUNNER_TEMP/lab/report/report.md" || true

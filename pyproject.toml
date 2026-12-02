@@ -1,7 +1,7 @@
 [project]
 name = "asset-graph"
-version = "0.2.0"
-description = "Attack-graph research library: compare vulnerability prioritization methods on synthetic environments with point-in-time CVE/EPSS/KEV signals."
+version = "0.3.0"
+description = "Rank the vulnerabilities in your container scans by the attack paths your Kubernetes and cloud inventory allows; plus a reproducible research benchmark of prioritization methods."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
