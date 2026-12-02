@@ -7,12 +7,12 @@ sha256 and size. Triage re-checks every sha256 before use and prints the table i
 report, so a result can be traced to the exact data.
 
 Sources (all public; licenses in NOTICE):
-- KEV: cisagov/kev-data on GitHub at the commit `main` pointed to (falls back to the
+- KEV: cisagov/kev-data on GitHub at its default branch's head commit (falls back to the
   cisa.gov feed URL when the GitHub API is unavailable).
 - EPSS: `epss_scores-current.csv.gz` from the EPSS data host; the file's own
   `score_date` is recorded.
 - CVE JSON 5: cvelistV5. By default only the records the scans mention are fetched, from
-  the commit `main` pointed to at update time, and each record's sha256 is recorded
+  the default branch head commit at update time, and each record's sha256 is recorded
   (`cve5-records/<commit>/lock.json`). `--cve-bulk` downloads the daily release archive
   (about 0.7 GB) instead.
 
@@ -99,8 +99,9 @@ def _download(url: str, dest: Path, log) -> dict:
 
 
 def _github_head(repo: str) -> tuple[str, str] | None:
+    """(sha, date) of the default branch head; kev-data's default branch is `develop`."""
     try:
-        with _get(f"https://api.github.com/repos/{repo}/commits/main", timeout=30) as r:
+        with _get(f"https://api.github.com/repos/{repo}/commits/HEAD", timeout=30) as r:
             d = json.loads(r.read())
         return d["sha"], d["commit"]["committer"]["date"]
     except (urllib.error.URLError, OSError, KeyError, ValueError):

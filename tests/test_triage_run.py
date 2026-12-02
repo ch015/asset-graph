@@ -252,3 +252,22 @@ def test_scan_only_mode_falls_back_to_score_order(tmp_path):
     top = r["items"][0]
     assert top["cve"] == "CVE-2021-41773" and top["kev"]
     assert top["signal_sources"]["kev"] == "scanner"
+
+
+def test_github_head_uses_default_branch(monkeypatch):
+    seen = []
+
+    class Resp:
+        def read(self):
+            return json.dumps({"sha": "abc", "commit": {"committer": {"date": "d"}}}).encode()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    monkeypatch.setattr(feeds, "_get", lambda url, timeout=0: seen.append(url) or Resp())
+    assert feeds._github_head("cisagov/kev-data") == ("abc", "d")
+    # kev-data's default branch is `develop`; asking for `main` returned HTTP 422
+    assert seen == ["https://api.github.com/repos/cisagov/kev-data/commits/HEAD"]
