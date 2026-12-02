@@ -1,0 +1,15 @@
+# Context for the kind lab (examples/kind-lab/lab.yaml). See README "context file".
+version: 1
+crown_jewels:
+  - id: customer-db
+    value: 10
+    description: the shop database
+    hosts: ["data/StatefulSet/db"]          # code execution on the database pod reaches it
+    k8s_secrets: ["data/db-credentials"]    # so does reading its credentials Secret
+    readers: ["db:app-user"]
+  - id: report-archive
+    value: 5
+    aws_arns: ["arn:aws:s3:::example-report-archive"]   # readers come from the IAM export
+credentials:
+  - k8s_secret: app/db-credentials          # mounted by the API pod
+    identity: db:app-user

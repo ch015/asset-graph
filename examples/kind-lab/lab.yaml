@@ -1,0 +1,215 @@
+# Local validation lab for `asset-graph triage` (scripts/kind-lab.sh). Deploy ONLY to a
+# disposable local kind cluster: the images are old public releases with known
+# vulnerabilities (pinned by digest), chosen so the scan has real findings.
+# Nothing is exposed outside the kind node; NodePort/Ingress objects exist so the
+# triage can read them as "internet-facing".
+apiVersion: v1
+kind: Namespace
+metadata: {name: web}
+---
+apiVersion: v1
+kind: Namespace
+metadata: {name: app}
+---
+apiVersion: v1
+kind: Namespace
+metadata: {name: data}
+---
+# ----------------------------------------------------------------- web: public frontend
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: frontend, namespace: web}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: frontend, namespace: web}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: frontend}}
+  template:
+    metadata: {labels: {app: frontend, tier: web}}
+    spec:
+      serviceAccountName: frontend
+      containers:
+        - name: httpd
+          image: httpd:2.4.49@sha256:dcba0d12e2362fb0c50ec524ae8aa1cca4a4ba7216617a57e7bbca20767e79cc
+          ports: [{containerPort: 80}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: frontend, namespace: web}
+spec:
+  type: NodePort
+  selector: {app: frontend}
+  ports: [{port: 80, targetPort: 80}]
+---
+# ----------------------------------------------------------------- app: API, cache, worker
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: api, namespace: app}
+---
+apiVersion: v1
+kind: Secret
+metadata: {name: db-credentials, namespace: app}
+type: Opaque
+stringData: {DB_USER: app, DB_HOST: db.data.svc}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: api, namespace: app}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: api}}
+  template:
+    metadata: {labels: {app: api, tier: api}}
+    spec:
+      serviceAccountName: api
+      containers:
+        - name: tomcat
+          image: tomcat:9.0.30@sha256:cba009c0ef8cec83df8178cf4f4668170bdb02440e4c7c576fc397e477c715d3
+          ports: [{containerPort: 8080}]
+          envFrom: [{secretRef: {name: db-credentials}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: api, namespace: app}
+spec:
+  selector: {app: api}
+  ports: [{port: 8080, targetPort: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: api, namespace: app}
+spec:
+  rules:
+    - http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend: {service: {name: api, port: {number: 8080}}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: cache, namespace: app}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: cache}}
+  template:
+    metadata: {labels: {app: cache}}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: redis
+          image: redis:6.0.5@sha256:800f2587bf3376cb01e6307afe599ddce9439deafbd4fb8562829da96085c9c5
+          ports: [{containerPort: 6379}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: cache-from-api, namespace: app}
+spec:
+  podSelector: {matchLabels: {app: cache}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: api}}}]
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: worker
+  namespace: app
+  annotations:
+    eks.amazonaws.com/role-arn: arn:aws:iam::111122223333:role/report-exporter
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: worker, namespace: app}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: worker}}
+  template:
+    metadata: {labels: {app: worker}}
+    spec:
+      serviceAccountName: worker
+      containers:
+        - name: nginx
+          image: nginx:1.18.0@sha256:e90ac5331fe095cea01b121a3627174b2e33e06e83720e9a934c7b8ccc9c55a0
+---
+# the worker may create Pods in every namespace: a known RBAC escalation path
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: pod-launcher}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [create, get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: worker-pod-launcher}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: pod-launcher}
+subjects: [{kind: ServiceAccount, name: worker, namespace: app}]
+---
+# ----------------------------------------------------------------- data: database
+apiVersion: v1
+kind: Secret
+metadata: {name: db-credentials, namespace: data}
+type: Opaque
+stringData: {POSTGRES_USER: app, POSTGRES_DB: shop}
+---
+apiVersion: v1
+kind: Secret
+metadata: {name: db-superuser, namespace: data}
+type: Opaque
+stringData: {POSTGRES_PASSWORD: lab}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: db, namespace: data}
+spec:
+  serviceName: db
+  replicas: 1
+  selector: {matchLabels: {app: db}}
+  template:
+    metadata: {labels: {app: db}}
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:12.2@sha256:d96835c9032988c8a899cb8a3c54467dae81daaa99485de70e8c9bddd5432d92
+          ports: [{containerPort: 5432}]
+          envFrom:
+            - secretRef: {name: db-credentials}
+            - secretRef: {name: db-superuser}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: db, namespace: data}
+spec:
+  selector: {app: db}
+  ports: [{port: 5432, targetPort: 5432}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: db-from-api, namespace: data}
+spec:
+  podSelector: {matchLabels: {app: db}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: app}}
+          podSelector: {matchLabels: {app: api}}
+---
+# the API reads the database credentials Secret in `data`
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: secret-reader, namespace: data}
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [db-credentials]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: api-reads-db-credentials, namespace: data}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: secret-reader}
+subjects: [{kind: ServiceAccount, name: api, namespace: app}]

@@ -1,0 +1,83 @@
+{
+ "UserDetailList": [
+  {
+   "UserName": "alice",
+   "Arn": "arn:aws:iam::111122223333:user/alice",
+   "GroupList": ["developers"],
+   "AttachedManagedPolicies": [],
+   "UserPolicyList": []
+  }
+ ],
+ "GroupDetailList": [
+  {
+   "GroupName": "developers",
+   "Arn": "arn:aws:iam::111122223333:group/developers",
+   "AttachedManagedPolicies": [],
+   "GroupPolicyList": [
+    {
+     "PolicyName": "launch-instances",
+     "PolicyDocument": {
+      "Version": "2012-10-17",
+      "Statement": [
+       {"Effect": "Allow", "Action": ["ec2:RunInstances", "iam:PassRole"], "Resource": "*"}
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "RoleDetailList": [
+  {
+   "RoleName": "report-exporter",
+   "Arn": "arn:aws:iam::111122223333:role/report-exporter",
+   "AssumeRolePolicyDocument": {
+    "Version": "2012-10-17",
+    "Statement": [
+     {
+      "Effect": "Allow",
+      "Principal": {"Federated": "arn:aws:iam::111122223333:oidc-provider/oidc.eks.us-east-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE"},
+      "Action": "sts:AssumeRoleWithWebIdentity",
+      "Condition": {"StringEquals": {"oidc.eks.us-east-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE:sub": "system:serviceaccount:app:worker"}}
+     }
+    ]
+   },
+   "RolePolicyList": [
+    {
+     "PolicyName": "read-reports",
+     "PolicyDocument": {
+      "Version": "2012-10-17",
+      "Statement": [
+       {"Effect": "Allow", "Action": ["s3:GetObject", "s3:ListBucket"],
+        "Resource": ["arn:aws:s3:::example-report-archive", "arn:aws:s3:::example-report-archive/*"]}
+      ]
+     }
+    }
+   ],
+   "AttachedManagedPolicies": [],
+   "InstanceProfileList": []
+  },
+  {
+   "RoleName": "platform-admin",
+   "Arn": "arn:aws:iam::111122223333:role/platform-admin",
+   "AssumeRolePolicyDocument": {
+    "Version": "2012-10-17",
+    "Statement": [
+     {"Effect": "Allow", "Principal": {"AWS": "arn:aws:iam::111122223333:root"}, "Action": "sts:AssumeRole"}
+    ]
+   },
+   "RolePolicyList": [],
+   "AttachedManagedPolicies": [{"PolicyName": "AdministratorAccess", "PolicyArn": "arn:aws:iam::aws:policy/AdministratorAccess"}],
+   "InstanceProfileList": []
+  }
+ ],
+ "Policies": [
+  {
+   "PolicyName": "AdministratorAccess",
+   "Arn": "arn:aws:iam::aws:policy/AdministratorAccess",
+   "DefaultVersionId": "v1",
+   "PolicyVersionList": [
+    {"Document": {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Action": "*", "Resource": "*"}]}, "VersionId": "v1", "IsDefaultVersion": true}
+   ]
+  }
+ ]
+}
