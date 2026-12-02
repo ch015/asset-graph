@@ -25,14 +25,27 @@ PATTERNS: dict[str, re.Pattern[str]] = {
 
 # Files that document the patterns themselves.
 ALLOWLIST = {"scripts/check_secrets.py", "tests/test_check_secrets.py"}
+# Account IDs that AWS documentation uses as examples (v0.3 examples and tests use them);
+# a line whose only 12-digit numbers are these is not a hit.
+EXAMPLE_ACCOUNT_IDS = frozenset({"111122223333", "123456789012"})
+_TWELVE = re.compile(r"(?<!\d)\d{12}(?!\d)")
+
+
+def _only_example_ids(line: str) -> bool:
+    ids = set(_TWELVE.findall(line))
+    return bool(ids) and ids <= EXAMPLE_ACCOUNT_IDS
 
 
 def scan_text(text: str) -> list[tuple[int, str]]:
     hits: list[tuple[int, str]] = []
     for lineno, line in enumerate(text.splitlines(), start=1):
         for name, pat in PATTERNS.items():
-            if pat.search(line):
-                hits.append((lineno, name))
+            if not pat.search(line):
+                continue
+            if name in ("aws-arn-with-account", "aws-account-id-assignment") and \
+                    _only_example_ids(line):
+                continue
+            hits.append((lineno, name))
     return hits
 
 
