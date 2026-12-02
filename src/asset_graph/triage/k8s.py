@@ -220,6 +220,14 @@ def _subjects(binding: dict, ns_of_binding: str | None, sas: dict[str, dict]) ->
 # ----------------------------------------------------------------------------- inventory
 
 def build_inventory(objs: list[dict]) -> K8sInventory:
+    try:
+        return _build_inventory(objs)
+    except (KeyError, TypeError, AttributeError) as e:
+        raise InputError(f"Kubernetes input: an object lacks a required field ({type(e).__name__}"
+                         f": {e}); use unmodified `kubectl get -o json` output") from None
+
+
+def _build_inventory(objs: list[dict]) -> K8sInventory:
     inv = K8sInventory()
     by_kind: dict[str, list[dict]] = {}
     for o in objs:

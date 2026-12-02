@@ -4,8 +4,9 @@ Triage (use on your own environment): triage | feeds | collect-k8s | context-tem
 Research (synthetic benchmark): fetch | synth | run | sweep | report | label-sample |
 label-score.
 
-Exit codes: 0 success; 1 a `triage --fail-on` condition matched; 2 bad input or usage;
-3 a data feed could not be downloaded or verified.
+Exit codes: 0 success; 1 a `triage --fail-on` condition matched; 2 bad input or usage
+(including files that cannot be read or written); 3 a data feed could not be downloaded or
+verified; 4 internal error (a bug: please report it with the printed traceback).
 """
 
 from __future__ import annotations
@@ -13,9 +14,13 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import traceback
 from pathlib import Path
 
 import asset_graph
+
+EXIT_FAIL_ON, EXIT_INPUT, EXIT_FEED, EXIT_INTERNAL = 1, 2, 3, 4
+FORMATS = ("md", "html", "json", "csv", "graphml")
 
 NOTICE = (
     "Use on real environments only if you own them or have explicit permission. "
@@ -105,8 +110,16 @@ def _fails(result: dict, cond: str) -> int:
 
 
 def _triage(args) -> int:
-    from asset_graph.triage import build, feeds, output
+    from asset_graph.triage import InputError, build, feeds, output
 
+    formats = {x.strip() for x in args.format.split(",") if x.strip()}
+    bad = formats - set(FORMATS)
+    if bad or not formats:
+        raise InputError(f"--format: unknown {sorted(bad)}; use a comma list of "
+                         f"{', '.join(FORMATS)}")
+    out = Path(args.out)
+    if out.exists() and not out.is_dir():
+        raise InputError(f"--out {out}: exists and is not a directory")
     inp = build.Inputs(scans=[Path(x) for x in args.scan], k8s=[Path(x) for x in args.k8s],
                        context=Path(args.context) if args.context else None,
                        aws_iam=Path(args.aws_iam) if args.aws_iam else None)
@@ -117,11 +130,6 @@ def _triage(args) -> int:
         feeds.update(feeds_dir, log=log)
     result = build.run_triage(inp, feeds_dir, args.offline, args.method, args.seed, log,
                               paths=None if args.paths < 0 else args.paths)
-    out = Path(args.out)
-    formats = set(args.format.split(","))
-    bad = formats - {"md", "html", "json", "csv", "graphml"}
-    if bad:
-        raise SystemExit(f"asset-graph triage: unknown --format {sorted(bad)}")
     written = output.write_all(result, out, formats)
     feeds.copy_lock(feeds_dir, out)
     c = result["counts"]
@@ -138,7 +146,7 @@ def _triage(args) -> int:
     n = _fails(result, args.fail_on)
     if n:
         print(f"--fail-on {args.fail_on}: {n} matching instance(s)", file=sys.stderr)
-        return 1
+        return EXIT_FAIL_ON
     return 0
 
 
@@ -172,7 +180,8 @@ def _context_template(args) -> int:
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="asset-graph", description=NOTICE,
-        epilog="exit codes: 0 ok, 1 --fail-on matched, 2 bad input/usage, 3 data feed error")
+        epilog="exit codes: 0 ok, 1 --fail-on matched, 2 bad input/usage, 3 data feed error, "
+               "4 internal error")
     p.add_argument("--version", action="version", version=asset_graph.__version__)
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -284,10 +293,18 @@ def main(argv: list[str] | None = None) -> int:
         return int(args.func(args))
     except InputError as e:
         print(f"asset-graph: input error: {e}", file=sys.stderr)
-        return 2
+        return EXIT_INPUT
     except FeedError as e:
         print(f"asset-graph: data feed error: {e}", file=sys.stderr)
-        return 3
+        return EXIT_FEED
+    except OSError as e:  # unreadable input, unwritable output, disk full
+        print(f"asset-graph: input error: {e}", file=sys.stderr)
+        return EXIT_INPUT
+    except Exception as e:  # noqa: BLE001 - never let a bug look like --fail-on (exit 1)
+        traceback.print_exc(file=sys.stderr)
+        print(f"asset-graph: internal error ({type(e).__name__}: {e}); please report it",
+              file=sys.stderr)
+        return EXIT_INTERNAL
 
 
 if __name__ == "__main__":

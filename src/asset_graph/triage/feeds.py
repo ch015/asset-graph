@@ -172,11 +172,15 @@ def read_lock(feeds_dir: Path) -> dict:
     if not p.is_file():
         raise FeedError(f"{p} not found. Run `asset-graph feeds update` first "
                         "(or pass --offline to use only what the scanner wrote).")
-    lock = json.loads(p.read_text(encoding="utf-8"))
-    for key in ("kev", "epss"):
-        f = Path(feeds_dir) / lock[key]["path"]
-        if not f.is_file() or sha256_file(f) != lock[key]["sha256"]:
-            raise FeedError(f"{f}: missing or sha256 differs from {LOCK}; run feeds update")
+    try:
+        lock = json.loads(p.read_text(encoding="utf-8"))
+        for key in ("kev", "epss"):
+            f = Path(feeds_dir) / lock[key]["path"]
+            if not f.is_file() or sha256_file(f) != lock[key]["sha256"]:
+                raise FeedError(f"{f}: missing or sha256 differs from {LOCK}; run feeds update")
+    except (ValueError, KeyError, TypeError) as e:
+        raise FeedError(f"{p}: unreadable ({type(e).__name__}: {e}); run "
+                        "`asset-graph feeds update`") from None
     bulk = lock.get("cve5", {}).get("bulk")
     if bulk:
         f = Path(feeds_dir) / bulk["path"]

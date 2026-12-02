@@ -41,7 +41,7 @@ open report/report.html                                        # 또는 report/r
 | `graph.graphml` | 공격 그래프(사실 = 노드, 간선 = 규칙·인스턴스·p̂). Gephi·yEd·NetworkX에서 열림 |
 | `feeds.lock.json` | 이번 결과에 쓴 KEV·EPSS·CVE 데이터의 URL, 날짜, sha256 |
 
-CI에서 쓰기: `--fail-on kev-on-path`(또는 `any`, `on-path`, `kev`, `cut-set`)이면 조건에 맞는 항목이 있을 때 종료 코드 1. **종료 코드: 0 성공, 1 `--fail-on` 일치, 2 입력·사용법 오류, 3 데이터 피드 오류.** 모든 명령에 `--help`가 있습니다.
+CI에서 쓰기: `--fail-on kev-on-path`(또는 `any`, `on-path`, `kev`, `cut-set`)이면 조건에 맞는 항목이 있을 때 종료 코드 1. **종료 코드: 0 성공, 1 `--fail-on` 일치, 2 입력·사용법 오류(읽을 수 없는 입력, 쓸 수 없는 `--out` 포함), 3 데이터 피드 오류, 4 내부 오류(버그; 출력된 traceback과 함께 알려 주세요).** 1은 `--fail-on` 일치에만 쓰므로 CI에서 "취약점 조건 일치"와 "도구 고장"을 구분할 수 있습니다. 모든 명령에 `--help`가 있습니다.
 
 스캔만 있어도 돕니다(`asset-graph triage --scan *.json`). 다만 노출·중요 자산 정보가 없으면 경로를 계산할 수 없어서 점수 순서(KEV → EPSS ≥ 90백분위 → CVSS → EPSS)로 정렬하고, 그렇다고 경고합니다. 네트워크 없이 돌리려면 `--offline`(받아 둔 피드가 있으면 그것을, 없으면 스캐너가 적은 CVSS·EPSS·KEV를 씀).
 
