@@ -1,0 +1,28 @@
+# multi-account-large at the design's N = 30 (DESIGN.md §9.6), with the reduced settings of
+# §9.6 (K_g = 10, M_sel = 128) and PCR@k off. Exploratory: pilot seeds 2000-2029, not the
+# evaluation seeds. Seeds 2000-2002 are the environments of `large-sample`. About 3.5 hours on
+# one laptop core; use `asset-graph run --resume` to continue after an interruption.
+name: large-n30
+data:
+  manifest: ../data/manifest.yaml
+  data_dir: ../data/raw
+  cache_dir: ../data/cache
+t0: "2025-04-01T00:00:00Z"
+delta_days: 180
+profile: ../profiles/multi-account-large.yaml
+rules: ../rules/attack-rules-v0.yaml
+variants: ../rules/variants/variants-v0.yaml
+noise: {rho_miss: 0.2, eta_hidden: 0.1, eta_false: 0.1}
+truth_model: T-A
+seeds: [2000, 30]
+methods: [B-random, B-cvss, B-epss, B-kev-cvss, B-combo, B-exposure, G-reach,
+          G-exposure-hop, G-privesc, G-centrality, G-mincut, G-greedy]
+method_params:
+  G-greedy: {m_sel: 128, k_greedy: 10}
+oracles:
+  O-greedy: {m_sel: 128, k_greedy: 10}
+pcr: false
+stats: {label: exploratory, n_resamples: 1000}
+budget_K: 50
+mc: {M_eval: 2000}
+alphas: [0.5, 0.9]
