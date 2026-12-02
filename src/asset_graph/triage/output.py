@@ -1,7 +1,8 @@
 """Triage outputs: patch-list.json/.csv, report.md, report.html, graph.graphml.
 
 All text that came from inputs (image names, package names, workload ids) is escaped in
-HTML and GraphML. The HTML report is one self-contained file with no scripts.
+HTML, Markdown (HTML characters and backticks, review v0.3 m-05) and GraphML. The HTML
+report is one self-contained file with no scripts.
 """
 
 from __future__ import annotations
@@ -83,7 +84,7 @@ def render_md(r: dict, top: int = 30) -> str:
            f"> {DISCLAIMER}", "", "## Summary", ""]
     out += _summary_lines(r)
     if r["warnings"]:
-        out += ["", "## Warnings", ""] + [f"- {w}" for w in r["warnings"]]
+        out += ["", "## Warnings", ""] + [f"- {_md(w)}" for w in r["warnings"]]
     out += ["", f"## Fix first: top {min(top, len(r['fix_groups']))} package upgrades", "",
             "| # | image | package | installed | fixed in | CVEs | KEV | on path | workloads |",
             "|---|---|---|---|---|---|---|---|---|"]
@@ -97,16 +98,16 @@ def render_md(r: dict, top: int = 30) -> str:
                    f"{' …' if len(g['workloads']) > 3 else ''} |")
     out += ["", f"## Top {min(top, len(r['items']))} vulnerability instances", ""]
     for it in r["items"][:top]:
-        out.append(f"### {it['rank']}. {it['cve']} in {_md(it['package'])} {_md(it['version'])}"
-                   f" on {_md(it['workload'])}")
+        out.append(f"### {it['rank']}. {_md(it['cve'])} in {_md(it['package'])} "
+                   f"{_md(it['version'])} on {_md(it['workload'])}")
         out.append("")
-        out.append(f"- image `{it['image']}`; fixed in: "
+        out.append(f"- image {_md(it['image'])}; fixed in: "
                    f"{_md(', '.join(it['fixed_versions']) or 'no fix listed')}")
         out.append(f"- KEV {_fmt(it['kev'])}, EPSS {_fmt(it['epss'])}"
                    f" (percentile {_fmt(it['epss_percentile'])}), CVSS {_fmt(it['cvss'], 1)}"
                    f" v{_fmt(it['cvss_version'])} ({_fmt(it['cvss_source'])}), impact "
                    f"{it['impact']}, hops {_fmt(it['hops'])}")
-        out.append(f"- why: {'; '.join(it['reasons']) or 'score order only'}")
+        out.append(f"- why: {_md('; '.join(it['reasons']) or 'score order only')}")
         if it["path"]:
             out.append("- path: " + " → ".join(_md(p) for p in it["path"]))
         out.append("")
@@ -114,13 +115,13 @@ def render_md(r: dict, top: int = 30) -> str:
     out += ["## Coverage", ""]
     if cov["images_without_scan"]:
         out.append("Running images with no scan (their vulnerabilities are not in this report):")
-        out += [f"- {_md(x['workload'])}: `{x['image']}`" for x in cov["images_without_scan"]]
+        out += [f"- {_md(x['workload'])}: {_md(x['image'])}" for x in cov["images_without_scan"]]
     else:
         out.append("Every image in the inventory had a scan.")
     if cov["images_with_sbom_only"]:
         out.append("")
         out.append("SBOMs without vulnerability data (scan them, e.g. `grype sbom:<file>`): "
-                   + ", ".join(f"`{x}`" for x in cov["images_with_sbom_only"]))
+                   + ", ".join(_md(x) for x in cov["images_with_sbom_only"]))
     out.append("")
     out.append(f"CVE records: {json.dumps(cov['cve_records'].get('status') or cov['cve_records'])}")
     if r["not_ranked"]:
@@ -140,8 +141,10 @@ def render_md(r: dict, top: int = 30) -> str:
     return "\n".join(out)
 
 
-def _md(s: str) -> str:
-    return str(s).replace("|", "\\|").replace("\n", " ")
+def _md(s) -> str:
+    """Escape input text for a Markdown table or line: HTML, backticks, pipes, newlines."""
+    s = html.escape(str(s), quote=False).replace("`", "&#96;").replace("|", "\\|")
+    return s.replace("\r", " ").replace("\n", " ")
 
 
 _CSS = """body{font-family:system-ui,-apple-system,Segoe UI,sans-serif;margin:2rem auto;
