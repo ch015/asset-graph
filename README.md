@@ -79,6 +79,9 @@ entry_points: {internet: 1.0, phish: {"aws:user/alice": 0.2}}
 - **신원**: 토큰이 마운트된 Pod는 ServiceAccount 권한을 얻습니다. 클러스터 범위 RBAC의 알려진 권한 상승 경로(워크로드 생성, Secret 읽기, 바인딩 생성, impersonate, escalate/bind 등)는 cluster-admin으로 가는 간선이 됩니다. IRSA 주석·OIDC 신뢰는 AWS 역할로 가는 간선이 됩니다.
 - **AWS 권한**: Allow만 보고 Deny·경계·SCP·조건은 무시합니다. 즉 **실제로는 막힌 경로를 보여 줄 수는 있어도 있는 경로를 숨기지는 않는 쪽**으로 근사합니다.
 - **신호**: CVSS·CWE는 CVE JSON 5 레코드(없으면 스캐너 값), EPSS·KEV는 현재 피드. 항목마다 어느 출처를 썼는지 `signal_sources`에 남습니다.
+- **Kubernetes 권한**: `resourceNames`가 있는 Secret 읽기는 그 Secret만, `apiGroups`가 맞는 규칙만 셉니다. cluster-admin(클러스터 범위 상승)과 네임스페이스 장악(워크로드 생성·수정, `pods/exec`, 토큰, impersonate, 바인딩 생성, escalate/bind)은 해당 범위 워크로드의 코드 실행으로 이어지므로, `hosts`만 적은 중요 자산에도 닿습니다. 바인딩 생성은 묶을 수 있는 역할을 따지지 않고 상승으로 봅니다(과대 근사).
+- **경로를 만들지 않는 취약점**: DoS, 저장된 자격 증명이 없는 곳의 정보 노출 등은 중요 자산 경로를 만들지 않지만, 진입점에서의 거리(hops)는 받습니다. 그래서 인터넷에 노출된 KEV는 경로가 없어도 위쪽에 옵니다.
+- **오래된 잡음**: CVSS v2 벡터만 있는 CVE는 CWE로만 영향 유형을 정하고(v2 "C:C/I:C/A:C"를 원격 실행으로 보지 않음), 배포판이 `negligible`로 평가한 KEV 아닌 항목은 맨 뒤로 보냅니다. 수정 버전이 없으면 이유에 적습니다.
 - **기본 순서 방법**: `G-exposure-hop`(진입점에서 가까운 순, 같으면 KEV·EPSS·CVSS). 합성 벤치마크에서 오라클을 뺀 방법 중 가장 높았던 방법이라 기본값으로 골랐습니다. 실제 환경에서 더 낫다는 측정은 없습니다. `--method G-reach`(중요 자산 경로 위 먼저), `G-mincut`, `B-combo`(점수만) 등을 고를 수 있습니다.
 
 규칙의 전체 정의와 한계는 [DESIGN.md §18](DESIGN.md#18-실사용-모드-triage-v03)에 있습니다.

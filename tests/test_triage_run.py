@@ -40,7 +40,7 @@ def test_rule_probabilities_match_rules_file():
     for r, v in rules.items():
         if v["p"] != "vuln":
             assert RULE_P[r] == float(v["p"]), r
-    assert set(RULE_P) - set(rules) == {"FLOW", "HOST"}
+    assert set(RULE_P) - set(rules) == {"FLOW", "HOST", "EXEC", "NOSTEP"}
 
 
 def test_graph_paths_and_ranking(result):

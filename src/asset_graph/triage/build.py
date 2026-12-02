@@ -12,6 +12,7 @@ import numpy as np
 
 import asset_graph
 from asset_graph.attack.impact import IMPACT_RULES_VERSION, classify
+from asset_graph.ingest.cvss import normalized_impact_metrics
 from asset_graph.ingest.manifest import sha256_file
 from asset_graph.model.graph import on_path_instances
 from asset_graph.model.observed import ObservedGraph
@@ -34,6 +35,8 @@ from asset_graph.triage.images import ImageKeys, match_score
 METHODS = {**BASE_METHODS, **GRAPH_METHODS}
 DEFAULT_METHOD = "G-exposure-hop"
 RANDOM_METHODS = {"B-random", "B-cvss-na-random", "G-greedy", "G-greedy-noepss"}
+# distribution ratings meaning "not a security problem in practice" (Debian, Ubuntu, Grype)
+NEGLIGIBLE = frozenset({"negligible", "unimportant"})
 
 
 @dataclass
@@ -128,10 +131,13 @@ def make_signals(findings_by_cve: dict[str, list[scans.Finding]], records: dict,
         else:
             kev = any(f.scanner_kev for f in fl)
             s["kev"] = "scanner"
+        # review v0.3 M-02: a CVSS v2 vector (C:C/I:C/A:C, Au:N) says nothing about remote
+        # code execution; classify v2-only CVEs from their CWEs alone
+        v2 = str(ver or "").startswith("2")
         sig[cve] = Signal(cve_id=cve, published=(rec.date_published or "")[:10] if rec else "",
                           cvss_score=score, cvss_version=ver, cvss_vector=vec, cvss_source=csrc,
                           cwes=cwes, epss=epss, epss_percentile=pct, kev=kev,
-                          impact=classify(vec, cwes))
+                          impact=classify(None if v2 else vec, cwes))
         s["record"] = "found" if rec is not None else "missing"
         src[cve] = s
     return sig, src
@@ -247,6 +253,10 @@ def build_model(inp: Inputs, fd: feeds.FeedData, records_for, log=print) -> tupl
 
     if inv:
         adm = ident(k8s.CLUSTER_ADMIN, "admin")
+        adm.execs |= {w.id for w in inv.workloads}  # exec, or a Pod as any ServiceAccount
+        for sid, nss in sorted(inv.ns_exec.items()):
+            ident(sid, "role", k8s.CLUSTER_ADMIN).execs |= {
+                w.id for w in inv.workloads if w.namespace in nss}
         for sid, sa in sorted(inv.service_accounts.items()):
             t = ident(sid, "role", k8s.CLUSTER_ADMIN)
             if sid in inv.escalates:
@@ -294,6 +304,10 @@ def build_model(inp: Inputs, fd: feeds.FeedData, records_for, log=print) -> tupl
                 ident(iid).reads.add(j.id)
             ident(iam.AWS_ADMIN, "admin").reads.add(j.id)
         hosts[j.id] = sorted(set(hosts[j.id]))
+    for j in ctx.jewels:
+        if not (hosts[j.id] or j.k8s_secrets or j.aws_arns or j.readers):
+            warnings.append(f"crown jewel {j.id}: nothing reaches it (no hosts, k8s_secrets, "
+                            "aws_arns or readers matched); fill in the context file")
     if not ctx.jewels:
         warnings.append("no crown jewels in the context file: paths cannot end anywhere, so "
                         "G-reach and the path explanations are empty; G-exposure-hop still "
@@ -375,9 +389,11 @@ def build_model(inp: Inputs, fd: feeds.FeedData, records_for, log=print) -> tupl
     signals, sig_src = make_signals(findings_by_cve, records, fd)
     log(f"signals for {len(signals)} CVEs in {time.perf_counter() - t:.1f}s")
     impact_of = {c: s.impact for c, s in signals.items()}
+    local = frozenset(c for c, s in signals.items() if s.cvss_vector and
+                      normalized_impact_metrics(s.cvss_vector).get("AV") in ("L", "P"))
     g = derive_triage(list(workloads.values()), ids, {j.id: j.value for j in ctx.jewels}, hosts,
                       sources, [(i, c, w) for i, c, w, _, _ in raw_inst], impact_of,
-                      entry_weights)
+                      entry_weights, local)
     vulns = tuple(ObservedVuln(i, c, f.component, w, signals[c]) for i, c, w, f, _ in raw_inst)
     obs = ObservedGraph(graph=g, vulns=vulns,
                         internet_facing=frozenset(w for w, x in workloads.items()
@@ -404,11 +420,23 @@ def build_model(inp: Inputs, fd: feeds.FeedData, records_for, log=print) -> tupl
 
 # ----------------------------------------------------------------------------- ranking
 
+def _negligible(model: Model, inst: str, kev: bool) -> bool:
+    return (not kev and model.inst_info[inst]["finding"].severity.strip().lower() in NEGLIGIBLE)
+
+
 def rank(model: Model, method: str, seed: int = 0) -> list[str]:
+    """The method's order, then non-KEV findings the distribution rates negligible moved to
+    the end in the same relative order (review v0.3 M-02)."""
     if method not in METHODS:
         raise InputError(f"unknown method {method!r}; choose from {', '.join(sorted(METHODS))}")
     rng = np.random.default_rng(seed) if method in RANDOM_METHODS else None
-    return METHODS[method](model.obs, rng)
+    order = METHODS[method](model.obs, rng)
+    kev = {v.instance_id: v.signal.kev for v in model.obs.vulns}
+    low = [i for i in order if _negligible(model, i, kev[i])]
+    if not low:
+        return order
+    lows = set(low)
+    return [i for i in order if i not in lows] + low
 
 
 def explain(model: Model, ranking: list[str], method: str, top_paths: int | None = None
@@ -474,6 +502,16 @@ def explain(model: Model, ranking: list[str], method: str, top_paths: int | None
             reasons.append(f"CVSS {s.cvss_score:g}")
         if s.impact not in ("dos_only", "other"):
             reasons.append(f"impact type {s.impact}")
+        rules = {g.actions[ai].rule for ai in acts.get(inst, [])}
+        if rules == {"NOSTEP"}:
+            reasons.append(f"no modeled attack step for impact type {s.impact} here (e.g. no "
+                           "stored credentials to disclose); ordered by distance from an entry "
+                           "point only")
+        if not f.fixed_versions:
+            reasons.append("no fixed version known (scanner)")
+        if _negligible(model, inst, kev):
+            reasons.append(f"the distribution rates it {f.severity.lower()} (moved after the "
+                           "other items)")
         items.append({
             "rank": r, "instance": inst, "cve": v.cve_id, "scanner_id": f.scanner_id,
             "package": f.package, "version": f.version, "pkg_type": f.pkg_type, "purl": f.purl,

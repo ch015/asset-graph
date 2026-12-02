@@ -12,6 +12,16 @@ for real inventories:
 - HOST: code execution on a workload that holds a crown jewel reaches that jewel
   (`exec_low:w -HOST-> data:t`, p = 1). The research generator reaches data only through
   identities (R7).
+- EXEC: an identity that may run code in workloads (Kubernetes cluster admin: all of them;
+  a namespace takeover: that namespace's) reaches code execution there
+  (`priv:i -EXEC-> exec_low:w`, p = 1). Review v0.3 M-04: without it a crown jewel given
+  only by `hosts` was unreachable through Kubernetes privilege escalation.
+- NOSTEP: an instance whose impact type gives no modeled step on its workload (DoS, "other",
+  or a credential disclosure where no credentials are stored) still gets an edge from its
+  precondition (`net:w`, or `exec_low:w` for a local vector) to a dead-end fact
+  `effect:w`. It never lies on a path to a crown jewel, but h(v) is defined, so
+  G-exposure-hop orders it by its distance from the entry points instead of putting an
+  internet-facing KEV last (review v0.3 M-01).
 """
 
 from __future__ import annotations
@@ -25,7 +35,8 @@ from asset_graph.model.graph import AttackGraph
 # rules/attack-rules-v0.yaml defaults for non-vulnerability edges (tests check they agree),
 # plus the two triage-only rules
 RULE_P = {"ENTRY": 1.0, "EXPOSE": 1.0, "IMPLY": 1.0, "R2": 0.9, "R3": 0.8, "R4": 0.9,
-          "R5": 0.7, "R7": 0.95, "R8": 1.0, "FLOW": 1.0, "HOST": 1.0}
+          "R5": 0.7, "R7": 0.95, "R8": 1.0, "FLOW": 1.0, "HOST": 1.0, "EXEC": 1.0,
+          "NOSTEP": 1.0}
 
 
 @dataclass
@@ -45,13 +56,19 @@ class TIdentity:
     privesc: bool = False
     can_assume: set[str] = field(default_factory=set)
     reads: set[str] = field(default_factory=set)
+    execs: set[str] = field(default_factory=set)  # workloads it can run code in (EXEC)
 
 
 def derive_triage(workloads: list[TWorkload], identities: dict[str, TIdentity],
                   targets: dict[str, float], hosts: dict[str, list[str]],
                   sources: dict[str, frozenset[str]], instances: list[tuple[str, str, str]],
-                  impact_of: dict[str, str], entries: dict[str, float]) -> AttackGraph:
-    """instances: (instance_id, cve, workload_id); sources: dst workload -> allowed sources."""
+                  impact_of: dict[str, str], entries: dict[str, float],
+                  local_cves: frozenset[str] = frozenset()) -> AttackGraph:
+    """instances: (instance_id, cve, workload_id); sources: dst workload -> allowed sources.
+
+    local_cves: CVEs whose vector needs local access (AV:L/AV:P); their NOSTEP edge starts
+    at code execution on the workload instead of network access.
+    """
     g = AttackGraph()
     by_id = {w.id: w for w in workloads}
     for e in sorted(entries):
@@ -84,11 +101,14 @@ def derive_triage(workloads: list[TWorkload], identities: dict[str, TIdentity],
         w = by_id[wid]
         if rule == "R1":
             g.add_action("R1", [net(wid)], lo(wid), inst)
-        elif rule == "R1c":
+        elif rule == "R1c" and w.stores:
             for holder in w.stores:
                 g.add_action("R1c", [net(wid)], priv(holder), inst)
         elif rule == "R6":
             g.add_action("R6", [lo(wid)], hi(wid), inst)
+        else:
+            pre = lo(wid) if cve in local_cves else net(wid)
+            g.add_action("NOSTEP", [pre], g.fact(f"effect:{wid}", "effect"), inst)
     for w in workloads:
         if w.run_as:
             g.add_action("R2", [lo(w.id)], priv(w.run_as))
@@ -115,6 +135,9 @@ def derive_triage(workloads: list[TWorkload], identities: dict[str, TIdentity],
                 g.add_action("R4", [priv(iid)], priv(r))
         if ident.privesc and ident.kind != "admin" and ident.admin:
             g.add_action("R5", [priv(iid)], priv(ident.admin))
+        for w in sorted(ident.execs):
+            if w in by_id:
+                g.add_action("EXEC", [priv(iid)], lo(w))
         for t in sorted(ident.reads):
             if t in targets:
                 g.add_action("R7", [priv(iid)], g.fact_index(f"data:{t}"))
@@ -197,6 +220,7 @@ def fact_label(fid: str) -> str:
         "exec_high": "root/admin execution on " + rest,
         "priv": "privileges of " + rest,
         "data": "crown jewel " + rest,
+        "effect": "no further modeled step on " + rest,
     }.get(kind, fid)
 
 
