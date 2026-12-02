@@ -1,4 +1,12 @@
-"""Command line: asset-graph fetch | synth | run | sweep | report | label-sample | label-score."""
+"""Command line.
+
+Triage (use on your own environment): triage | feeds | collect-k8s | context-template.
+Research (synthetic benchmark): fetch | synth | run | sweep | report | label-sample |
+label-score.
+
+Exit codes: 0 success; 1 a `triage --fail-on` condition matched; 2 bad input or usage;
+3 a data feed could not be downloaded or verified.
+"""
 
 from __future__ import annotations
 
@@ -84,10 +92,142 @@ def _report(args) -> int:
     return 0
 
 
+FAIL_ON = ("none", "any", "on-path", "kev", "kev-on-path", "cut-set")
+
+
+def _fails(result: dict, cond: str) -> int:
+    items = result["items"]
+    test = {"none": lambda i: False, "any": lambda i: True,
+            "on-path": lambda i: i["on_path"], "kev": lambda i: i["kev"],
+            "kev-on-path": lambda i: i["kev"] and i["on_path"],
+            "cut-set": lambda i: i["in_cut_set"]}[cond]
+    return sum(1 for i in items if test(i))
+
+
+def _triage(args) -> int:
+    from asset_graph.triage import build, feeds, output
+
+    inp = build.Inputs(scans=[Path(x) for x in args.scan], k8s=[Path(x) for x in args.k8s],
+                       context=Path(args.context) if args.context else None,
+                       aws_iam=Path(args.aws_iam) if args.aws_iam else None)
+    feeds_dir = Path(args.feeds_dir) if args.feeds_dir else feeds.default_dir()
+    log = (lambda *a, **k: None) if args.quiet else (
+        lambda *a, **k: print(*a, file=sys.stderr, **k))
+    if args.update_feeds and not args.offline:
+        feeds.update(feeds_dir, log=log)
+    result = build.run_triage(inp, feeds_dir, args.offline, args.method, args.seed, log,
+                              paths=None if args.paths < 0 else args.paths)
+    out = Path(args.out)
+    formats = set(args.format.split(","))
+    bad = formats - {"md", "html", "json", "csv", "graphml"}
+    if bad:
+        raise SystemExit(f"asset-graph triage: unknown --format {sorted(bad)}")
+    written = output.write_all(result, out, formats)
+    feeds.copy_lock(feeds_dir, out)
+    c = result["counts"]
+    print(f"ranked {c['findings_cve']} vulnerability instances ({c['cves']} CVEs) on "
+          f"{c['workloads']} workloads; {c['on_path_instances']} on a path to a crown jewel; "
+          f"cut set {len(result['cut_set'])}; {result['timing_s']['total']:.1f}s")
+    for w in result["warnings"]:
+        print(f"warning: {w}", file=sys.stderr)
+    for it in result["items"][:args.show]:
+        print(f"{it['rank']:>4}  {it['cve']:<16} {it['package'][:28]:<28} "
+              f"{'KEV ' if it['kev'] else '    '}{'PATH ' if it['on_path'] else '     '}"
+              f"hops={'-' if it['hops'] is None else it['hops']:<3} {it['workload']}")
+    print("wrote " + ", ".join(str(p) for p in written))
+    n = _fails(result, args.fail_on)
+    if n:
+        print(f"--fail-on {args.fail_on}: {n} matching instance(s)", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _feeds(args) -> int:
+    from asset_graph.triage import feeds
+
+    d = Path(args.feeds_dir) if args.feeds_dir else feeds.default_dir()
+    if args.action == "update":
+        feeds.update(d, cve_bulk=args.cve_bulk)
+    else:
+        lock = feeds.read_lock(d)
+        print(json.dumps(lock, indent=1, sort_keys=True))
+    return 0
+
+
+def _collect_k8s(args) -> int:
+    from asset_graph.triage.collect import collect
+
+    rep = collect(Path(args.out), args.kubeconfig, args.context, args.kubectl)
+    print(f"wrote {args.out} (server {rep.get('server_version')})")
+    return 0
+
+
+def _context_template(args) -> int:
+    from asset_graph.triage.template import template
+
+    print(template([Path(x) for x in args.scan], [Path(x) for x in args.k8s]), end="")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="asset-graph", description=NOTICE)
+    p = argparse.ArgumentParser(
+        prog="asset-graph", description=NOTICE,
+        epilog="exit codes: 0 ok, 1 --fail-on matched, 2 bad input/usage, 3 data feed error")
     p.add_argument("--version", action="version", version=asset_graph.__version__)
     sub = p.add_subparsers(dest="cmd", required=True)
+
+    t = sub.add_parser(
+        "triage", help="rank your vulnerabilities by attack paths (your own data)",
+        description="Rank the vulnerabilities in your scans by the attack paths your "
+                    "inventory allows, and write reports. " + NOTICE)
+    t.add_argument("--scan", action="append", default=[], required=True, metavar="FILE",
+                   help="Grype JSON, Trivy JSON, CycloneDX JSON or SPDX 2.x JSON "
+                        "(repeat for each image)")
+    t.add_argument("--k8s", action="append", default=[], metavar="FILE",
+                   help="`kubectl get ... -o json` output or `asset-graph collect-k8s` output")
+    t.add_argument("--context", metavar="FILE",
+                   help="context YAML: crown jewels, exposure, zones (see README)")
+    t.add_argument("--aws-iam", metavar="FILE",
+                   help="`aws iam get-account-authorization-details` output (optional)")
+    t.add_argument("--method", default="G-exposure-hop",
+                   help="prioritization method (default G-exposure-hop; any research method)")
+    t.add_argument("--seed", type=int, default=0, help="seed for randomized methods")
+    t.add_argument("--out", default="asset-graph-report", help="output directory")
+    t.add_argument("--format", default="md,html,json,csv,graphml",
+                   help="comma list of md, html, json, csv, graphml")
+    t.add_argument("--feeds-dir", help="feeds directory (default ~/.cache/asset-graph/feeds)")
+    t.add_argument("--update-feeds", action="store_true",
+                   help="download current KEV/EPSS first (network)")
+    t.add_argument("--offline", action="store_true",
+                   help="no network: use cached feeds if present, else scanner values only")
+    t.add_argument("--fail-on", default="none", choices=FAIL_ON,
+                   help="exit 1 if any ranked instance matches (for CI)")
+    t.add_argument("--paths", type=int, default=500,
+                   help="write the attack path for the top N items (default 500; -1 = all)")
+    t.add_argument("--show", type=int, default=10, help="rows to print (default 10)")
+    t.add_argument("--quiet", action="store_true", help="no progress messages on stderr")
+    t.set_defaults(func=_triage)
+
+    fe = sub.add_parser("feeds", help="download or show the KEV/EPSS/CVE data used by triage")
+    fe.add_argument("action", choices=["update", "show"])
+    fe.add_argument("--feeds-dir", help="default ~/.cache/asset-graph/feeds")
+    fe.add_argument("--cve-bulk", action="store_true",
+                    help="also download the full cvelistV5 daily archive (~0.7 GB)")
+    fe.set_defaults(func=_feeds)
+
+    ck = sub.add_parser("collect-k8s",
+                        help="read-only `kubectl get` of the objects triage uses (no Secrets)")
+    ck.add_argument("--out", required=True)
+    ck.add_argument("--kubeconfig")
+    ck.add_argument("--context", help="kubeconfig context to use")
+    ck.add_argument("--kubectl", default="kubectl", help="kubectl executable")
+    ck.set_defaults(func=_collect_k8s)
+
+    ct = sub.add_parser("context-template",
+                        help="print a starter context YAML listing the workloads found")
+    ct.add_argument("--scan", action="append", default=[])
+    ct.add_argument("--k8s", action="append", default=[])
+    ct.set_defaults(func=_context_template)
 
     f = sub.add_parser("fetch", help="download data snapshots listed in a manifest (network)")
     f.add_argument("--manifest", required=True)
@@ -134,8 +274,17 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    from asset_graph.triage import FeedError, InputError
+
     args = build_parser().parse_args(argv)
-    return int(args.func(args))
+    try:
+        return int(args.func(args))
+    except InputError as e:
+        print(f"asset-graph: input error: {e}", file=sys.stderr)
+        return 2
+    except FeedError as e:
+        print(f"asset-graph: data feed error: {e}", file=sys.stderr)
+        return 3
 
 
 if __name__ == "__main__":
