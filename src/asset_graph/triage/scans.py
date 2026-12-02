@@ -21,7 +21,7 @@ from pathlib import Path
 from asset_graph.triage import InputError
 from asset_graph.triage.images import ImageKeys
 
-CVE_RE = re.compile(r"^CVE-\d{4}-\d{4,}$")
+CVE_RE = re.compile(r"CVE-[0-9]{4}-[0-9]{4,}", re.ASCII)  # use with fullmatch
 MAX_INPUT_BYTES = 2 * 1024**3
 
 
@@ -50,7 +50,7 @@ class Finding:
 
     @property
     def is_cve(self) -> bool:
-        return bool(CVE_RE.match(self.vuln_id))
+        return bool(CVE_RE.fullmatch(self.vuln_id))
 
     @property
     def component(self) -> str:
@@ -70,9 +70,9 @@ class Artifact:
 
 
 def _cve_of(vid: str, related: list[str]) -> str:
-    if CVE_RE.match(vid):
+    if CVE_RE.fullmatch(vid):
         return vid
-    cves = sorted({r for r in related if CVE_RE.match(r)})
+    cves = sorted({r for r in related if CVE_RE.fullmatch(r)})
     return cves[0] if len(cves) == 1 else vid
 
 
@@ -169,7 +169,7 @@ def _grype(doc: dict, src: str) -> Artifact:
         related = [r.get("id", "") for r in m.get("relatedVulnerabilities") or []]
         cvss = _grype_cvss(v.get("cvss"))
         for r in m.get("relatedVulnerabilities") or []:
-            if CVE_RE.match(r.get("id", "")):
+            if CVE_RE.fullmatch(r.get("id", "")):
                 cvss += _grype_cvss(r.get("cvss"))
         epss = None
         for e in v.get("epss") or []:

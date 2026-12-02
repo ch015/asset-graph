@@ -31,7 +31,7 @@ import tempfile
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import asset_graph
@@ -39,6 +39,7 @@ from asset_graph.ingest.cve5 import CveRecord, load_records, summarize
 from asset_graph.ingest.epss import load_epss
 from asset_graph.ingest.manifest import sha256_file
 from asset_graph.triage import FeedError
+from asset_graph.triage.scans import CVE_RE
 
 USER_AGENT = f"asset-graph/{asset_graph.__version__} (+https://github.com/ch015/asset-graph)"
 KEV_REPO = "cisagov/kev-data"
@@ -108,10 +109,48 @@ def _github_head(repo: str) -> tuple[str, str] | None:
         return None
 
 
+CVE_PIN_REUSE = timedelta(hours=24)
+
+
+def choose_cve_commit(prev_lock: dict | None, head: tuple[str, str], now: datetime
+                      ) -> tuple[str, str]:
+    """Keep the previous cvelistV5 pin if it is less than a day old (review v0.3 m-11).
+
+    Every new pin starts an empty record cache, so re-pinning on each `--update-feeds`
+    re-downloaded every CVE record; records change slowly, KEV and EPSS are still refreshed.
+    """
+    c5 = (prev_lock or {}).get("cve5") or {}
+    try:
+        pinned_at = datetime.fromisoformat(str(c5.get("pinned_at")))
+    except ValueError:
+        pinned_at = None
+    if (c5.get("pinned") and c5.get("commit") and pinned_at is not None
+            and timedelta(0) <= now - pinned_at < CVE_PIN_REUSE):
+        return c5["commit"], c5.get("commit_date")
+    return head
+
+
+def prune_record_caches(feeds_dir: Path, keep: str) -> list[str]:
+    """Delete per-commit CVE record caches other than `keep` (only directories this tool
+    writes under <feeds>/cve5-records/)."""
+    root = Path(feeds_dir) / "cve5-records"
+    removed = []
+    if root.is_dir():
+        for p in sorted(root.iterdir()):
+            if p.is_dir() and not p.is_symlink() and p.name != keep:
+                shutil.rmtree(p)
+                removed.append(p.name)
+    return removed
+
+
 def update(feeds_dir: Path, cve_bulk: bool = False, log=print) -> dict:
     """Download current KEV and EPSS (and the CVE bulk archive if asked); write the lock."""
     d = Path(feeds_dir)
     d.mkdir(parents=True, exist_ok=True)
+    try:
+        prev = json.loads((d / LOCK).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        prev = None
     lock: dict = {"schema": 1, "updated_at": _now(), "asset_graph_version":
                   asset_graph.__version__}
     head = _github_head(KEV_REPO)
@@ -141,11 +180,19 @@ def update(feeds_dir: Path, cve_bulk: bool = False, log=print) -> dict:
     epss["source"] = {"model_version": meta.get("model_version", "")}
     lock["epss"] = epss
     head = _github_head(CVE_REPO)
+    now = datetime.now(UTC).replace(microsecond=0)
+    pinned_at = now.isoformat()
+    if head:
+        chosen = choose_cve_commit(prev, head, now)
+        if chosen[0] != head[0]:
+            pinned_at = prev["cve5"]["pinned_at"]
+            log(f"cve5: keeping {chosen[0][:12]} pinned at {pinned_at} (less than a day old)")
+        head = chosen
     lock["cve5"] = {"mode": "bulk" if cve_bulk else "records",
                     "repo": CVE_REPO,
                     "commit": head[0] if head else "main",
                     "commit_date": head[1] if head else None,
-                    "pinned": bool(head)}
+                    "pinned": bool(head), "pinned_at": pinned_at if head else None}
     if not head:
         log("warning: GitHub API unavailable; CVE records will be read from `main` (not pinned)")
     if cve_bulk:
@@ -164,6 +211,10 @@ def update(feeds_dir: Path, cve_bulk: bool = False, log=print) -> dict:
         lock["cve5"]["bulk"] = bulk
     (d / LOCK).write_text(json.dumps(lock, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     log(f"wrote {d / LOCK}")
+    if head:
+        gone = prune_record_caches(d, lock["cve5"]["commit"])
+        if gone:
+            log(f"removed {len(gone)} CVE record cache(s) of older commits")
     return lock
 
 
@@ -208,6 +259,12 @@ def fetch_records(feeds_dir: Path, lock: dict, cve_ids: list[str], offline: bool
                 if r.cve_id in wanted}
         return recs, {"mode": "bulk", "found": len(recs), "missing": len(wanted - set(recs))}
     commit = c5.get("commit", "main")
+    invalid = [c for c in cve_ids if not CVE_RE.fullmatch(c)]  # review v0.3 m-03
+    if invalid:
+        bad = set(invalid)
+        cve_ids = [c for c in cve_ids if c not in bad]
+    if not commit or "/" in commit or "\\" in commit or commit in (".", ".."):
+        raise FeedError(f"{LOCK}: commit {commit!r} is not a commit id")
     rdir = Path(feeds_dir) / "cve5-records" / commit
     rdir.mkdir(parents=True, exist_ok=True)
     lpath = rdir / "lock.json"
@@ -225,7 +282,7 @@ def fetch_records(feeds_dir: Path, lock: dict, cve_ids: list[str], offline: bool
                 if e.code == 404:
                     return cve, None, {"status": "not_found", "url": url}
                 return cve, None, {"status": f"http_{e.code}", "url": url, "retry": True}
-            except (urllib.error.URLError, OSError) as e:
+            except (urllib.error.URLError, OSError, ValueError) as e:
                 return cve, None, {"status": f"error: {e}", "url": url, "retry": True}
             return cve, body, {"status": "ok", "url": url}
 
@@ -249,7 +306,7 @@ def fetch_records(feeds_dir: Path, lock: dict, cve_ids: list[str], offline: bool
         if not p.is_file() or sha256_file(p) != info["sha256"]:
             raise FeedError(f"{p}: missing or sha256 differs from {lpath}")
         recs[cve] = summarize(json.loads(p.read_bytes()))
-    status: dict[str, int] = {}
+    status: dict[str, int] = {"invalid_id": len(invalid)} if invalid else {}
     for cve in cve_ids:
         s = (rlock.get(cve) or {}).get("status", "not_fetched")
         status[s] = status.get(s, 0) + 1
